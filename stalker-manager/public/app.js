@@ -181,6 +181,9 @@ function renderServerForms() {
   $('fwdPreserveHost').checked = Boolean(config.forwarder.preserveHost);
   $('fwdLogBodies').checked = Boolean(config.forwarder.logBodies);
   $('fwdAllowedIps').value = (config.forwarder.allowedClientIps || []).join(', ');
+  if ($('cfTargetAddr')) {
+    $('cfTargetAddr').textContent = `127.0.0.1:${config.forwarder.port}`;
+  }
 
   // Listen URLs list
   const listEl = $('fwdListenUrls');
@@ -604,10 +607,14 @@ function applyState(nextState) {
   if (Array.isArray(nextState.recentLogs) && logs.length === 0) {
     logs = nextState.recentLogs.slice();
   }
+  if (Array.isArray(nextState.startupWarnings) && nextState.startupWarnings.length) {
+    showBanner(nextState.startupWarnings.join(' · '));
+  }
   renderTopology();
   renderServerForms();
   renderMacTab();
   renderScenarioOptions();
+  renderSimMacOptions();
   renderTraffic();
   renderPresetsAndRaw();
 }
@@ -646,6 +653,10 @@ $('btnCopyTopoUrl').onclick = () => {
   const url = state?.forwarder?.listenUrls?.[0]?.portalUrl;
   if (url) copyText(url, 'Forwarding portal URL copied');
 };
+
+if ($('btnCopyWinget')) {
+  $('btnCopyWinget').onclick = () => copyText('winget install --id Cloudflare.cloudflared', 'Install command copied');
+}
 
 async function toggleForwarder() {
   try {
@@ -927,7 +938,179 @@ $('formScenario').onsubmit = async e => {
   }
 };
 
+/* Shared Video Stream Player Controller (used by both Scenario Tester and MAG Simulator) */
+function createVideoPlayer(videoEl, overlayEl, { onResolution } = {}) {
+  let hlsInstance = null;
+
+  function setOverlay(title, detail, codeText = '') {
+    if (!overlayEl) return;
+    if (!title) {
+      overlayEl.hidden = true;
+      overlayEl.replaceChildren();
+      return;
+    }
+    overlayEl.hidden = false;
+    overlayEl.replaceChildren(makeEl('strong', title));
+    if (detail) overlayEl.append(makeEl('p', detail, 'muted'));
+    if (codeText) overlayEl.append(makeEl('code', codeText));
+  }
+
+  function stop(standbyTitle = '', standbyDetail = '') {
+    if (hlsInstance) {
+      hlsInstance.destroy();
+      hlsInstance = null;
+    }
+    videoEl.pause();
+    videoEl.removeAttribute('src');
+    videoEl.load();
+    setOverlay(standbyTitle, standbyDetail);
+  }
+
+  videoEl.addEventListener('resize', () => {
+    if (onResolution) {
+      onResolution(videoEl.videoHeight ? `${videoEl.videoWidth}×${videoEl.videoHeight}` : '');
+    }
+  });
+
+  async function playTuned(tuneResult) {
+    stop('Probing stream…', tuneResult.streamUrl);
+    const probe = await api(`/sim/probe/${encodeURIComponent(tuneResult.streamId)}`);
+    if (!probe.ok) {
+      setOverlay(
+        `Stream unavailable (${probe.status ? 'HTTP ' + probe.status : 'Connection error'})`,
+        probe.error || 'The upstream stream did not return a playable response.',
+        tuneResult.streamUrl
+      );
+      return probe;
+    }
+
+    if (probe.format === 'hls') {
+      if (window.Hls && window.Hls.isSupported()) {
+        setOverlay('');
+        hlsInstance = new window.Hls({ enableWorker: true, maxBufferLength: 20 });
+        hlsInstance.on(window.Hls.Events.ERROR, (_evt, data) => {
+          if (data.fatal) {
+            setOverlay(
+              'HLS playback error',
+              `Could not decode HLS stream (${data.details || data.type}). You can still copy the stream URL to test in VLC.`,
+              tuneResult.streamUrl
+            );
+          }
+        });
+        hlsInstance.loadSource(tuneResult.playUrl);
+        hlsInstance.attachMedia(videoEl);
+        videoEl.play().catch(() => {});
+      } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
+        setOverlay('');
+        videoEl.src = tuneResult.playUrl;
+        videoEl.play().catch(() => {});
+      } else {
+        setOverlay(
+          'HLS stream verified (HTTP 200) — hls.js not installed',
+          'Run "npm --prefix browser-prototype ci --ignore-scripts" (or launch via Start Manager.cmd) and reload to play HLS in Chrome/Edge.',
+          tuneResult.streamUrl
+        );
+      }
+      return probe;
+    }
+
+    if (probe.format === 'mpegts') {
+      if (probe.remuxUrl) {
+        setOverlay('');
+        videoEl.src = probe.remuxUrl;
+        videoEl.play().catch(() => {});
+      } else {
+        setOverlay(
+          `Live MPEG-TS stream verified (HTTP ${probe.status} · ${formatBytes(probe.bytesSampled)} sampled)`,
+          'Browsers cannot play raw .ts streams natively without ffmpeg on PATH. Install ffmpeg to auto-remux in-browser, or click Copy Stream URL and open it in VLC.',
+          tuneResult.streamUrl
+        );
+      }
+      return probe;
+    }
+
+    // Native MP4 / WebM / Audio fallback
+    setOverlay('');
+    videoEl.src = tuneResult.playUrl;
+    videoEl.play().catch(() => {});
+    return probe;
+  }
+
+  return { playTuned, stop, setOverlay };
+}
+
+function findPlayableCmd(step) {
+  const js = step?.json?.js;
+  if (!js) return null;
+  if (typeof js.cmd === 'string' && /https?:\/\//i.test(js.cmd)) {
+    return { cmd: js.cmd, skipCreateLink: true, label: step.name };
+  }
+  if (Array.isArray(js.data)) {
+    const first = js.data.find(item => typeof item?.cmd === 'string' && /https?:\/\//i.test(item.cmd));
+    if (first) {
+      return { cmd: first.cmd, skipCreateLink: false, label: first.name || 'First channel' };
+    }
+  }
+  return null;
+}
+
+const scenPlayer = createVideoPlayer($('scenVideo'), $('scenVideoStatus'));
+let lastScenStream = null;
+let lastScenRun = null;
+
+async function watchScenarioCmd(playable, runContext) {
+  $('scenPlayerWrap').hidden = false;
+  $('scenPlayerTitle').textContent = `Watching: ${playable.label}`;
+  $('scenPlayerMeta').textContent = 'Tuning through forwarder…';
+  try {
+    const tuned = await api('/sim/tune', {
+      body: {
+        cmd: playable.cmd,
+        mac: runContext.clientMac || state?.config?.mac?.activeMac || '',
+        delivery: runContext.delivery === 'none' ? 'cookie' : (runContext.delivery || 'cookie'),
+        skipCreateLink: playable.skipCreateLink,
+      },
+    });
+    lastScenStream = { tuned, runContext };
+    const probe = await scenPlayer.playTuned(tuned);
+    $('scenPlayerMeta').textContent = `${(probe.format || 'stream').toUpperCase()} · HTTP ${probe.status || 'ERR'} · ${probe.durationMs} ms · ${tuned.streamUrl}`;
+    $('scenPlayerWrap').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (err) {
+    scenPlayer.setOverlay('Could not tune stream', err.message, playable.cmd);
+    showBanner(err.message);
+  }
+}
+
+$('btnScenCopyUrl').onclick = () => {
+  if (lastScenStream?.tuned?.streamUrl) copyText(lastScenStream.tuned.streamUrl, 'Stream URL copied');
+};
+
+$('btnScenClosePlayer').onclick = () => {
+  scenPlayer.stop();
+  $('scenPlayerWrap').hidden = true;
+};
+
+$('btnScenOpenSim').onclick = async () => {
+  const ctx = lastScenStream?.runContext || lastScenRun;
+  scenPlayer.stop();
+  $('scenPlayerWrap').hidden = true;
+  switchTab('simulator');
+  if (ctx?.clientMac) {
+    const sel = $('simMacPreset');
+    if ([...sel.options].some(o => o.value === ctx.clientMac)) {
+      sel.value = ctx.clientMac;
+      $('simCustomMacWrap').hidden = true;
+    } else {
+      sel.value = '__custom__';
+      $('simCustomMacWrap').hidden = false;
+      $('simCustomMac').value = ctx.clientMac;
+    }
+  }
+  await bootSimulator();
+};
+
 function renderScenarioOutput(result) {
+  lastScenRun = result;
   const out = $('scenarioOutput');
   out.hidden = false;
   out.replaceChildren();
@@ -942,14 +1125,16 @@ function renderScenarioOutput(result) {
   out.append(summary);
 
   for (const step of result.steps) {
+    const playable = step.ok ? findPlayableCmd(step) : null;
     const details = document.createElement('details');
     details.className = 'step-card';
-    details.open = result.steps.length === 1 || !step.ok;
+    details.open = result.steps.length === 1 || !step.ok || Boolean(playable);
 
     const sum = document.createElement('summary');
     const title = makeEl('div');
     title.append(makeEl('strong', step.name + ' '), makeEl('code', step.path, 'muted'));
     const right = makeEl('div', null, 'btn-row compact');
+    if (playable) right.append(makeEl('span', 'Stream Ready', 'tag ok'));
     if (step.usedToken) right.append(makeEl('span', 'Bearer Token', 'tag ok'));
     right.append(
       makeEl('span', step.error ? 'ERR' : `HTTP ${step.status}`, 'tag ' + statusClass(step.status)),
@@ -960,6 +1145,22 @@ function renderScenarioOutput(result) {
     const body = makeEl('div', null, 'step-body');
     body.append(makeEl('div', `URL: ${step.url}`, 'muted'));
     if (step.error) body.append(makeEl('div', `Error: ${step.error}`, 'tag danger'));
+
+    if (playable) {
+      const watchBar = makeEl('div', null, 'step-watch-bar');
+      watchBar.append(makeEl('code', playable.cmd));
+      const btns = makeEl('div', null, 'btn-row compact');
+      const watchBtn = makeEl('button', '▶ Watch Stream Here', 'btn primary xs');
+      watchBtn.type = 'button';
+      watchBtn.onclick = () => watchScenarioCmd(playable, result);
+      const copyBtn = makeEl('button', 'Copy URL', 'btn secondary xs');
+      copyBtn.type = 'button';
+      copyBtn.onclick = () => copyText(playable.cmd.replace(/^(?:ffmpeg|ffrt\d*|auto|solution)\s+/i, '').trim(), 'Stream URL copied');
+      btns.append(watchBtn, copyBtn);
+      watchBar.append(btns);
+      body.append(watchBar);
+    }
+
     const formatted = step.json ? JSON.stringify(step.json, null, 2) : (step.body || '(empty response)');
     body.append(makeEl('pre', formatted));
 
@@ -967,6 +1168,245 @@ function renderScenarioOutput(result) {
     out.append(details);
   }
 }
+
+/* Dedicated MAG Simulator Tab */
+let simSession = null;
+let simFilteredChannels = [];
+let simActiveChannel = null;
+let simLastTuned = null;
+let simVisibleLimit = 250;
+
+const simPlayer = createVideoPlayer($('simVideo'), $('simOverlay'), {
+  onResolution: res => { $('simOsdRes').textContent = res; },
+});
+
+function renderSimMacOptions() {
+  if (!state) return;
+  const { config } = state;
+  const sel = $('simMacPreset');
+  const prev = sel.value;
+  sel.replaceChildren();
+  sel.add(new Option(`Active MAC (${config.mac.activeMac})`, config.mac.activeMac));
+  for (const p of config.mac.profiles) {
+    if (p.mac === config.mac.activeMac) continue;
+    sel.add(new Option(`${p.label} — ${p.mac} [${p.status}]`, p.mac));
+  }
+  sel.add(new Option('Custom MAC…', '__custom__'));
+  if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+  $('simCustomMacWrap').hidden = sel.value !== '__custom__';
+}
+
+$('simMacPreset').onchange = () => {
+  $('simCustomMacWrap').hidden = $('simMacPreset').value !== '__custom__';
+};
+
+function renderSimBootStrip() {
+  const strip = $('simBootStrip');
+  if (!simSession) {
+    strip.hidden = true;
+    return;
+  }
+  strip.hidden = false;
+  strip.replaceChildren();
+
+  const chips = makeEl('div', null, 'sim-boot-chips');
+  for (const b of simSession.bootLog) {
+    const label = b.step === 'channels'
+      ? `Channels ${b.status || 'ERR'} (${b.count ?? 0})`
+      : `${b.step} ${b.status || 'ERR'}`;
+    chips.append(makeEl('span', `${label} · ${b.durationMs}ms`, 'tag ' + (b.ok ? 'ok' : 'danger')));
+  }
+  strip.append(chips);
+
+  const prof = simSession.profile;
+  const metaText = prof
+    ? `Subscriber: ${prof.name || prof.login || 'Active'} · Plan: ${prof.tariff_plan || '—'}${prof.expire_billing_date ? ' · Exp: ' + prof.expire_billing_date.slice(0, 10) : ''}`
+    : `MAC: ${simSession.mac || 'default'} · Model: ${simSession.stbModel}`;
+  strip.append(makeEl('span', metaText, 'muted'));
+}
+
+function renderSimChannelList() {
+  const listEl = $('simChannelList');
+  listEl.replaceChildren();
+  if (!simSession) {
+    $('simChannelCount').textContent = '0';
+    listEl.append(makeEl('div', 'Boot the simulator to load channels from your Stalker portal.', 'empty-state'));
+    return;
+  }
+
+  const genre = $('simGenre').value;
+  const q = ($('simSearch').value || '').trim().toLowerCase();
+  simFilteredChannels = simSession.channels.filter(ch => {
+    if (genre && genre !== '*' && ch.genreId !== genre) return false;
+    if (!q) return true;
+    return `${ch.number} ${ch.name} ${ch.genreName}`.toLowerCase().includes(q);
+  });
+
+  $('simChannelCount').textContent = simFilteredChannels.length;
+  if (!simFilteredChannels.length) {
+    listEl.append(makeEl('div', simSession.channels.length ? 'No channels match your search/genre.' : 'Portal returned 0 channels for this MAC.', 'empty-state'));
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  const visible = simFilteredChannels.slice(0, simVisibleLimit);
+  for (const ch of visible) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sim-ch-btn' + (simActiveChannel?.id === ch.id ? ' active' : '');
+    btn.append(makeEl('span', String(ch.number).padStart(2, '0'), 'sim-ch-num'));
+    if (ch.logoUrl) {
+      const img = document.createElement('img');
+      img.className = 'sim-ch-logo';
+      img.src = ch.logoUrl;
+      img.alt = '';
+      img.loading = 'lazy';
+      img.onerror = () => { img.hidden = true; };
+      btn.append(img);
+    }
+    btn.append(makeEl('span', ch.name, 'sim-ch-name'));
+    if (ch.hd) btn.append(makeEl('span', 'HD', 'tag'));
+    btn.onclick = () => tuneSimChannel(ch);
+    frag.append(btn);
+  }
+
+  if (simFilteredChannels.length > simVisibleLimit) {
+    const more = makeEl('button', `Show more (${simFilteredChannels.length - simVisibleLimit} remaining)`, 'btn secondary sm');
+    more.type = 'button';
+    more.onclick = () => {
+      simVisibleLimit += 250;
+      renderSimChannelList();
+    };
+    frag.append(more);
+  }
+  listEl.append(frag);
+}
+
+async function tuneSimChannel(channel) {
+  if (!simSession || !channel) return;
+  simActiveChannel = channel;
+  renderSimChannelList();
+
+  $('simOsd').hidden = false;
+  $('simOsdNum').textContent = String(channel.number).padStart(2, '0');
+  $('simOsdName').textContent = channel.name;
+  $('simOsdFmt').textContent = 'TUNING';
+  $('simOsdRes').textContent = '';
+  $('simStreamMeta').textContent = `Requesting create_link for ${channel.name}…`;
+  $('btnSimStop').disabled = false;
+  $('btnSimRetry').disabled = false;
+  $('btnSimPrev').disabled = simFilteredChannels.length <= 1;
+  $('btnSimNext').disabled = simFilteredChannels.length <= 1;
+
+  try {
+    const tuned = await api('/sim/tune', {
+      body: {
+        sessionId: simSession.sessionId,
+        channelId: channel.id,
+        cmd: channel.cmd,
+      },
+    });
+    simLastTuned = tuned;
+    $('btnSimCopyUrl').disabled = false;
+    const probe = await simPlayer.playTuned(tuned);
+    $('simOsdFmt').textContent = (probe.format || 'stream').toUpperCase();
+    $('simOsdFmt').className = 'tag ' + (probe.ok ? 'ok' : 'danger');
+    $('simStreamMeta').textContent = `${probe.ok ? 'OK' : 'ERR'} HTTP ${probe.status || '0'} · ${probe.durationMs}ms · ${tuned.streamUrl}`;
+  } catch (err) {
+    $('simOsdFmt').textContent = 'ERR';
+    $('simOsdFmt').className = 'tag danger';
+    $('simStreamMeta').textContent = err.message;
+    simPlayer.setOverlay('Failed to tune channel', err.message, channel.cmd);
+    showBanner(err.message);
+  }
+}
+
+function zapSimChannel(delta) {
+  if (!simFilteredChannels.length) return;
+  const idx = simFilteredChannels.findIndex(c => c.id === simActiveChannel?.id);
+  const nextIdx = idx < 0 ? 0 : (idx + delta + simFilteredChannels.length) % simFilteredChannels.length;
+  tuneSimChannel(simFilteredChannels[nextIdx]);
+}
+
+async function bootSimulator() {
+  const btn = $('btnSimConnect');
+  btn.disabled = true;
+  simPlayer.stop('Booting MAG Simulator…', 'Running handshake, get_profile, get_genres, and get_all_channels through your forwarding server.');
+  try {
+    const presetVal = $('simMacPreset').value;
+    const mac = presetVal === '__custom__' ? $('simCustomMac').value.trim() : presetVal;
+    const result = await api('/sim/connect', {
+      body: {
+        mac,
+        stbModel: $('simStbModel').value,
+        delivery: $('simDelivery').value,
+      },
+    });
+    simSession = result;
+    simActiveChannel = null;
+    simLastTuned = null;
+    simVisibleLimit = 250;
+
+    $('simStatusChip').textContent = result.connected
+      ? `Connected · ${result.channels.length} ch`
+      : 'Auth / Boot Failed';
+    $('simStatusChip').className = 'status-chip' + (result.connected ? ' running' : '');
+
+    const genreSel = $('simGenre');
+    genreSel.replaceChildren(new Option('All genres', '*'));
+    for (const g of result.genres) {
+      if (g.id === '*') continue;
+      genreSel.add(new Option(g.title, g.id));
+    }
+    $('simSearch').value = '';
+    renderSimBootStrip();
+    renderSimChannelList();
+
+    if (result.channels.length > 0) {
+      notify(`MAG booted: loaded ${result.channels.length} channels`);
+      await tuneSimChannel(result.channels[0]);
+    } else {
+      simPlayer.setOverlay(
+        result.connected ? 'Connected — 0 channels returned' : 'Portal rejected MAG boot',
+        'Check the boot step badges above or open Live Traffic to inspect the exact portal response.'
+      );
+    }
+  } catch (err) {
+    $('simStatusChip').textContent = 'Boot Error';
+    $('simStatusChip').className = 'status-chip';
+    simPlayer.setOverlay('MAG boot failed', err.message);
+    showBanner(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+$('formSimBoot').onsubmit = e => {
+  e.preventDefault();
+  bootSimulator();
+};
+
+$('simGenre').onchange = () => { simVisibleLimit = 250; renderSimChannelList(); };
+$('simSearch').oninput = () => { simVisibleLimit = 250; renderSimChannelList(); };
+$('btnSimPrev').onclick = () => zapSimChannel(-1);
+$('btnSimNext').onclick = () => zapSimChannel(1);
+$('btnSimRetry').onclick = () => { if (simActiveChannel) tuneSimChannel(simActiveChannel); };
+$('btnSimCopyUrl').onclick = () => {
+  if (simLastTuned?.streamUrl) copyText(simLastTuned.streamUrl, 'Stream URL copied');
+};
+$('btnSimStop').onclick = () => {
+  simPlayer.stop('Playback Stopped', 'Select any channel on the right to tune again.');
+  $('simOsd').hidden = true;
+  $('simStreamMeta').textContent = 'Stopped';
+  $('btnSimStop').disabled = true;
+};
+
+document.addEventListener('keydown', evt => {
+  if ($('view-simulator').hidden || !simSession) return;
+  if (evt.target.closest('input,select,textarea,button')) return;
+  if (evt.key === 'ArrowUp' || evt.key === 'PageUp') { evt.preventDefault(); zapSimChannel(-1); }
+  else if (evt.key === 'ArrowDown' || evt.key === 'PageDown') { evt.preventDefault(); zapSimChannel(1); }
+});
 
 /* Traffic Controls */
 $('logSearch').oninput = renderTraffic;
