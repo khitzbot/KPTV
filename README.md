@@ -21,6 +21,7 @@ The browser talks only to the forwarder on port 8794. It gets the channel list, 
 
 | Component | How to use it | What to expect |
 | --- | --- | --- |
+| [Stalker / Ministra Manager](stalker-manager/README.md) | **Start Manager.cmd** or `node stalker-manager/server.mjs` (`http://127.0.0.1:8798/`) | Manage source server, forwarding server, MAC policies/profiles, test scenarios, and live traffic. |
 | [Forwarding checks](local-demo/README.md) | [Open dashboard](http://127.0.0.1:8794/) | Compare sample responses, review hashes and download a report. |
 | [Browser prototype](browser-prototype/README.md) | **Start Relay.cmd** starts a separate app on port 8793. | Experiment with playlists, search and favorites. It runs independently of the forwarding demo. |
 | [MAG TV menu](local-demo/TV.md) | Optional LAN mode on port 8796 | Use the remote to select live loops on a compatible box. Disabled by default. |

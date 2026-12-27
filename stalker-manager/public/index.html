@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="KPTV Stalker and Ministra forwarding server, source server, and MAC address management console.">
+  <title>KPTV · Stalker &amp; Forwarding Manager</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <div class="brand-group">
+        <a class="brand" href="/">
+          <img src="/mark.svg" width="30" height="30" alt="">
+          <span>KPTV</span>
+        </a>
+        <span class="divider"></span>
+        <span class="subtitle">Stalker / Ministra Manager</span>
+      </div>
+      <div class="header-status">
+        <span class="pill" id="pillForwarder"><i class="dot"></i><span id="pillForwarderText">Forwarder …</span></span>
+        <span class="pill" id="pillSource"><i class="dot"></i><span id="pillSourceText">Source …</span></span>
+        <button type="button" class="btn secondary sm" id="btnQuickProbe">Test Connection</button>
+        <button type="button" class="btn primary sm" id="btnQuickToggleFwd">Stop Forwarder</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap main">
+    <section class="topology" aria-label="Active forwarding topology">
+      <div class="hop">
+        <span class="hop-label">1 · Connecting Client</span>
+        <strong class="hop-title" id="topoClient">MAG / iSTB / Browser</strong>
+        <span class="hop-meta" id="topoClientMeta">MAC guard: Off</span>
+      </div>
+      <div class="hop-arrow" aria-hidden="true">→</div>
+      <div class="hop hop-accent">
+        <div class="hop-row">
+          <span class="hop-label">2 · Forwarding Server</span>
+          <span class="tag" id="topoMacTag">pass-through</span>
+        </div>
+        <div class="hop-url-row">
+          <code class="hop-url" id="topoForwarderUrl">Stopped</code>
+          <button type="button" class="btn ghost xs" id="btnCopyTopoUrl">Copy</button>
+        </div>
+        <span class="hop-meta" id="topoForwarderMeta">—</span>
+      </div>
+      <div class="hop-arrow" aria-hidden="true">→</div>
+      <div class="hop">
+        <div class="hop-row">
+          <span class="hop-label">3 · Source Server</span>
+          <span class="tag" id="topoSourceMode">mock</span>
+        </div>
+        <code class="hop-url" id="topoSourceUrl">—</code>
+        <span class="hop-meta" id="topoSourceMeta">—</span>
+      </div>
+    </section>
+
+    <div class="banner" id="banner" role="alert" hidden></div>
+
+    <nav class="tabbar" role="tablist" aria-label="Management sections">
+      <button type="button" role="tab" class="tab active" data-tab="servers" aria-selected="true" id="tabBtnServers">Servers &amp; Routing</button>
+      <button type="button" role="tab" class="tab" data-tab="mac" aria-selected="false" id="tabBtnMac">MAC Address</button>
+      <button type="button" role="tab" class="tab" data-tab="scenarios" aria-selected="false" id="tabBtnScenarios">Scenario Tester</button>
+      <button type="button" role="tab" class="tab" data-tab="traffic" aria-selected="false" id="tabBtnTraffic">Live Traffic <span class="badge" id="trafficBadge">0</span></button>
+      <button type="button" role="tab" class="tab" data-tab="presets" aria-selected="false" id="tabBtnPresets">Presets &amp; Config</button>
+    </nav>
+
+    <!-- TAB 1: SERVERS & ROUTING -->
+    <section class="panel-view" id="view-servers" role="tabpanel" aria-labelledby="tabBtnServers">
+      <div class="grid-2">
+        <!-- Forwarding Server Card -->
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>Forwarding Server</h2>
+              <p class="muted">The local/LAN Stalker portal address your MAG box, iSTB, or test client connects to.</p>
+            </div>
+            <span class="status-chip" id="fwdStatusChip">Stopped</span>
+          </div>
+
+          <form id="formForwarder" class="form-stack">
+            <div class="field-row">
+              <label class="field grow">
+                <span>Bind Network Interface</span>
+                <select id="fwdBindHost"></select>
+              </label>
+              <label class="field w-port">
+                <span>Port</span>
+                <input id="fwdPort" type="number" min="1" max="65535" required>
+              </label>
+            </div>
+
+            <div class="urls-box" id="fwdListenUrlsBox">
+              <div class="urls-head">Active Client Portal URLs</div>
+              <div id="fwdListenUrls" class="url-list"></div>
+            </div>
+
+            <div class="toggle-list">
+              <label class="check">
+                <input type="checkbox" id="fwdRewriteUrls">
+                <span>
+                  <strong>Rewrite source URLs in responses</strong>
+                  <small>Replaces source origin in Stalker JSON <code>cmd</code>, <code>logo</code>, <code>Location</code>, and HLS manifests so streams stay routed through this forwarder.</small>
+                </span>
+              </label>
+              <label class="check">
+                <input type="checkbox" id="fwdPreserveHost">
+                <span>
+                  <strong>Preserve incoming Host header</strong>
+                  <small>Off (recommended): sets upstream <code>Host</code> to the source server's host.</small>
+                </span>
+              </label>
+              <label class="check">
+                <input type="checkbox" id="fwdLogBodies">
+                <span>
+                  <strong>Capture response body previews</strong>
+                  <small>Stores up to 4 KB of JSON/text/m3u8 responses in the Live Traffic inspector.</small>
+                </span>
+              </label>
+            </div>
+
+            <label class="field">
+              <span>Allowed Client IPv4s <small class="muted">(optional, comma-separated · blank = allow all)</small></span>
+              <input id="fwdAllowedIps" type="text" placeholder="e.g. 192.168.1.42, 192.168.1.43" autocomplete="off">
+            </label>
+
+            <div class="btn-row">
+              <button type="submit" class="btn primary" id="btnSaveForwarder">Save &amp; Apply</button>
+              <button type="button" class="btn secondary" id="btnRestartFwd">Restart</button>
+              <button type="button" class="btn secondary" id="btnToggleFwd">Stop</button>
+            </div>
+          </form>
+        </article>
+
+        <!-- Source Server Card -->
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>Source Server (Stalker / Ministra)</h2>
+              <p class="muted">The upstream server that the forwarder sends Stalker API and stream requests to.</p>
+            </div>
+            <div class="segmented" role="group" aria-label="Source server mode">
+              <button type="button" class="seg-btn active" data-source-mode="mock" id="btnSourceMock">Built-in Mock</button>
+              <button type="button" class="seg-btn" data-source-mode="custom" id="btnSourceCustom">Custom Server</button>
+            </div>
+          </div>
+
+          <form id="formSource" class="form-stack">
+            <div id="customSourceFields">
+              <label class="field">
+                <span>Source Server URL</span>
+                <input id="srcUrl" type="url" placeholder="http://192.168.1.50:88" autocomplete="off">
+              </label>
+            </div>
+
+            <div id="mockSourceFields" class="sub-box">
+              <div class="sub-box-head">
+                <strong>Built-in Local Stalker Mock</strong>
+                <div class="btn-row compact">
+                  <span class="status-chip sm" id="mockStatusChip">Stopped</span>
+                  <button type="button" class="btn ghost xs" id="btnToggleMock">Stop Mock</button>
+                </div>
+              </div>
+              <div class="field-row">
+                <label class="field grow">
+                  <span>Mock Bind Host</span>
+                  <input id="mockHost" type="text" value="127.0.0.1">
+                </label>
+                <label class="field w-port">
+                  <span>Mock Port</span>
+                  <input id="mockPort" type="number" min="1" max="65535">
+                </label>
+              </div>
+              <div class="field-row">
+                <label class="field grow">
+                  <span>Portal Name</span>
+                  <input id="mockPortalName" type="text" maxlength="80">
+                </label>
+                <label class="field w-stb">
+                  <span>STB Model</span>
+                  <input id="mockStbType" type="text" maxlength="40" placeholder="MAG254">
+                </label>
+              </div>
+              <div class="toggle-list compact">
+                <label class="check">
+                  <input type="checkbox" id="mockEnforceMac">
+                  <span><strong>Enforce MAC Registry on Mock</strong> <small>Returns 403 unless incoming MAC is active in your MAC Profiles.</small></span>
+                </label>
+                <label class="check">
+                  <input type="checkbox" id="mockRequireToken">
+                  <span><strong>Require Bearer Token</strong> <small>Requires a token issued by <code>stb/handshake</code> for subsequent calls.</small></span>
+                </label>
+              </div>
+              <div class="mini-stats" id="mockStatsLine">Requests: 0 · Authorized: 0 · Denied: 0</div>
+            </div>
+
+            <div class="path-presets">
+              <span class="muted">Stalker path presets:</span>
+              <button type="button" class="chip-btn" data-path-preset="ministra">Ministra (/stalker_portal/)</button>
+              <button type="button" class="chip-btn" data-path-preset="classic">Classic (/c/ + /portal.php)</button>
+              <button type="button" class="chip-btn" data-path-preset="load">Server Load (/c/ + /server/load.php)</button>
+            </div>
+
+            <div class="field-row">
+              <label class="field grow">
+                <span>Portal Entry Path</span>
+                <input id="srcPortalPath" type="text" placeholder="/stalker_portal/c/">
+              </label>
+              <label class="field grow">
+                <span>API Endpoint Path</span>
+                <input id="srcApiPath" type="text" placeholder="/stalker_portal/server/load.php">
+              </label>
+            </div>
+
+            <div class="field-row">
+              <label class="field w-timeout">
+                <span>Timeout (ms)</span>
+                <input id="srcTimeout" type="number" min="500" max="60000" step="500">
+              </label>
+              <label class="field grow">
+                <span>Upstream User-Agent</span>
+                <input id="srcUserAgent" type="text" placeholder="Leave empty to forward client's User-Agent">
+              </label>
+            </div>
+
+            <div class="ua-presets">
+              <span class="muted">User-Agent presets:</span>
+              <button type="button" class="chip-btn" data-ua="mag254">MAG254 WebKit</button>
+              <button type="button" class="chip-btn" data-ua="mag322">MAG322</button>
+              <button type="button" class="chip-btn" data-ua="passthrough">Client Pass-through (empty)</button>
+            </div>
+
+            <label class="check">
+              <input type="checkbox" id="srcRejectUnauthorized">
+              <span><strong>Verify upstream TLS certificates</strong> <small>Uncheck only when testing your own self-signed HTTPS server.</small></span>
+            </label>
+
+            <label class="field">
+              <span>Extra Upstream Headers <small class="muted">(optional JSON object)</small></span>
+              <textarea id="srcExtraHeaders" rows="2" placeholder='{"X-Custom-Header": "value"}'></textarea>
+            </label>
+
+            <div class="btn-row">
+              <button type="submit" class="btn primary" id="btnSaveSource">Save Source Settings</button>
+              <button type="button" class="btn secondary" id="btnProbeSource">Test Connection</button>
+            </div>
+          </form>
+
+          <div class="probe-result" id="probeResult" hidden></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- TAB 2: MAC ADDRESS -->
+    <section class="panel-view" id="view-mac" role="tabpanel" aria-labelledby="tabBtnMac" hidden>
+      <div class="grid-2 mac-grid">
+        <!-- MAC Forwarding Policy -->
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>MAC Forwarding Policy</h2>
+              <p class="muted">Control how client MAC addresses are handled as requests flow from client → forwarder → source server.</p>
+            </div>
+          </div>
+
+          <form id="formMacPolicy" class="form-stack">
+            <div class="mode-cards" role="radiogroup" aria-label="MAC handling mode">
+              <label class="mode-card">
+                <input type="radio" name="macMode" value="passthrough">
+                <div>
+                  <strong>Pass-through</strong>
+                  <small>Keep whatever MAC the connecting client sends (Cookie / query / header).</small>
+                </div>
+              </label>
+              <label class="mode-card">
+                <input type="radio" name="macMode" value="fallback">
+                <div>
+                  <strong>Fallback (if missing)</strong>
+                  <small>Use the client's MAC when present; inject Active MAC for browsers/curl without one.</small>
+                </div>
+              </label>
+              <label class="mode-card">
+                <input type="radio" name="macMode" value="override">
+                <div>
+                  <strong>Override with Active MAC</strong>
+                  <small>Always send the Active Test MAC below to the upstream source server.</small>
+                </div>
+              </label>
+            </div>
+
+            <div class="field">
+              <span>Active Test MAC</span>
+              <div class="input-actions">
+                <input id="macActive" type="text" class="mono" placeholder="00:1A:79:00:00:01" required autocomplete="off">
+                <button type="button" class="btn secondary sm" id="btnGenMagMac">Random MAG</button>
+                <button type="button" class="btn secondary sm" id="btnGenLocalMac">Random 02:</button>
+              </div>
+            </div>
+
+            <div class="toggle-list">
+              <label class="check">
+                <input type="checkbox" id="macSendCookie">
+                <span><strong>Send MAC in Cookie header</strong> <small>Standard Stalker/Ministra mechanism (<code>Cookie: mac=...</code>).</small></span>
+              </label>
+              <label class="check">
+                <input type="checkbox" id="macUrlEncode">
+                <span><strong>URL-encode colons in Cookie (<code>%3A</code>)</strong> <small>Recommended for Stalker/Ministra portals.</small></span>
+              </label>
+              <label class="check">
+                <input type="checkbox" id="macSendQuery">
+                <span><strong>Also append <code>?mac=...</code> query parameter</strong> <small>Useful for portals or middlewares that inspect query params.</small></span>
+              </label>
+              <label class="check">
+                <input type="checkbox" id="macUppercase">
+                <span><strong>Uppercase hexadecimal (<code>00:1A:79...</code>)</strong></span>
+              </label>
+              <label class="check">
+                <input type="checkbox" id="macDiagHeader">
+                <span><strong>Attach diagnostic trace headers</strong> <small>Adds <code>X-KPTV-Client-MAC</code> and <code>X-KPTV-Forwarded-MAC</code> upstream.</small></span>
+              </label>
+              <label class="check highlight-check">
+                <input type="checkbox" id="macEnforceGuard">
+                <span><strong>Enforce Allowed MAC Guard at Forwarder</strong> <small>Rejects incoming clients with HTTP 403 unless their MAC is registered as <code>active</code> in the registry.</small></span>
+              </label>
+            </div>
+
+            <div class="wire-preview">
+              <div class="wire-head">Live Upstream Wire Preview</div>
+              <pre id="macWirePreview"></pre>
+            </div>
+
+            <div class="btn-row">
+              <button type="submit" class="btn primary" id="btnSaveMac">Save MAC Settings</button>
+            </div>
+          </form>
+        </article>
+
+        <!-- MAC Profiles & Registry -->
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>MAC Profiles &amp; Registry</h2>
+              <p class="muted">Save device MACs for one-click switching, Scenario Tester runs, and Forwarder / Mock access checks.</p>
+            </div>
+          </div>
+
+          <form id="formAddProfile" class="add-profile-form">
+            <div class="field-row">
+              <label class="field grow">
+                <span>Device Label</span>
+                <input id="profLabel" type="text" placeholder="Living Room MAG254" maxlength="80" required>
+              </label>
+              <label class="field grow">
+                <span>MAC Address</span>
+                <div class="input-actions">
+                  <input id="profMac" type="text" class="mono" placeholder="00:1A:79:12:34:56" required>
+                  <button type="button" class="btn ghost sm" id="btnProfRandom" title="Generate random MAG MAC">Rand</button>
+                </div>
+              </label>
+            </div>
+            <div class="field-row">
+              <label class="field w-status">
+                <span>Status</span>
+                <select id="profStatus">
+                  <option value="active">active</option>
+                  <option value="disabled">disabled</option>
+                  <option value="revoked">revoked</option>
+                </select>
+              </label>
+              <label class="field grow">
+                <span>Notes</span>
+                <input id="profNotes" type="text" placeholder="Optional test note" maxlength="200">
+              </label>
+            </div>
+            <div class="btn-row spread">
+              <label class="check inline">
+                <input type="checkbox" id="profSetActive">
+                <span>Set as Active Test MAC immediately</span>
+              </label>
+              <button type="submit" class="btn primary sm" id="btnAddProfile">Add MAC Profile</button>
+            </div>
+          </form>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Device</th>
+                  <th>MAC Address</th>
+                  <th>Status</th>
+                  <th class="right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="profilesBody"></tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- TAB 3: SCENARIO TESTER -->
+    <section class="panel-view" id="view-scenarios" role="tabpanel" aria-labelledby="tabBtnScenarios" hidden>
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <h2>Stalker / Ministra Scenario Tester</h2>
+            <p class="muted">Send real Stalker requests through your forwarding server to verify MAC rewriting, authorization, handshake tokens, and URL rewriting.</p>
+          </div>
+        </div>
+
+        <form id="formScenario" class="scenario-controls">
+          <label class="field">
+            <span>Test Scenario</span>
+            <select id="scenType">
+              <option value="full_sequence">Full 5-Step Stalker Flow (Handshake → Profile → Genres → Channels → Create Link)</option>
+              <option value="handshake">STB Handshake (type=stb&amp;action=handshake)</option>
+              <option value="profile">Get Profile (type=stb&amp;action=get_profile)</option>
+              <option value="account_info">Account Info (type=account_info&amp;action=get_main_info)</option>
+              <option value="genres">Get Genres (type=itv&amp;action=get_genres)</option>
+              <option value="channels">Get All Channels (type=itv&amp;action=get_all_channels)</option>
+              <option value="watchdog">Watchdog (type=watchdog&amp;action=get_events)</option>
+              <option value="portal">Portal Landing Page</option>
+              <option value="custom">Custom Path &amp; Query</option>
+            </select>
+          </label>
+
+          <div class="field-row">
+            <label class="field grow">
+              <span>Simulated Client MAC</span>
+              <select id="scenMacPreset"></select>
+            </label>
+            <label class="field grow" id="scenCustomMacWrap" hidden>
+              <span>Custom Client MAC</span>
+              <input id="scenCustomMac" type="text" class="mono" placeholder="00:1A:79:AA:BB:CC">
+            </label>
+            <label class="field w-delivery">
+              <span>Client Sends MAC Via</span>
+              <select id="scenDelivery">
+                <option value="cookie">Cookie (mac=...)</option>
+                <option value="query">Query (?mac=...)</option>
+                <option value="both">Both Cookie &amp; Query</option>
+                <option value="none">Do not send MAC</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="field" id="scenCustomPathWrap" hidden>
+            <span>Custom Path &amp; Query</span>
+            <input id="scenCustomPath" type="text" class="mono" placeholder="/stalker_portal/server/load.php?type=stb&amp;action=handshake">
+          </label>
+
+          <div class="btn-row">
+            <button type="submit" class="btn primary" id="btnRunScenario">Run Scenario Through Forwarder</button>
+          </div>
+        </form>
+
+        <div id="scenarioOutput" class="scenario-output" hidden></div>
+      </article>
+    </section>
+
+    <!-- TAB 4: LIVE TRAFFIC -->
+    <section class="panel-view" id="view-traffic" role="tabpanel" aria-labelledby="tabBtnTraffic" hidden>
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <h2>Live Forwarded Traffic</h2>
+            <p class="muted">Real-time request log showing client IP, incoming MAC vs. forwarded MAC, upstream URL, headers, and response previews.</p>
+          </div>
+          <div class="btn-row compact">
+            <button type="button" class="btn secondary sm" id="btnResetStats">Reset Counters</button>
+            <button type="button" class="btn secondary sm" id="btnClearLogs">Clear Log</button>
+          </div>
+        </div>
+
+        <div class="stats-strip" id="trafficStats">
+          <div><span>Total Requests</span><strong id="statTotal">0</strong></div>
+          <div><span>2xx / 3xx OK</span><strong id="statOk">0</strong></div>
+          <div><span>4xx / 5xx Errors</span><strong id="statErr">0</strong></div>
+          <div><span>Blocked</span><strong id="statBlocked">0</strong></div>
+          <div><span>Bytes Forwarded</span><strong id="statBytes">0 B</strong></div>
+          <div><span>Unique Client MACs</span><strong id="statUniqueMacs">0</strong></div>
+        </div>
+
+        <div class="traffic-filters">
+          <input id="logSearch" type="search" placeholder="Filter by path, MAC, client IP, or status…" autocomplete="off">
+          <select id="logFilter">
+            <option value="all">All requests</option>
+            <option value="ok">2xx / 3xx OK</option>
+            <option value="error">4xx / 5xx Errors</option>
+            <option value="blocked">Blocked / 403</option>
+          </select>
+        </div>
+
+        <div id="trafficList" class="traffic-list"></div>
+      </article>
+    </section>
+
+    <!-- TAB 5: PRESETS & CONFIG -->
+    <section class="panel-view" id="view-presets" role="tabpanel" aria-labelledby="tabBtnPresets" hidden>
+      <div class="grid-2">
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>Saved Test Presets</h2>
+              <p class="muted">Snapshot your current Source Server, Forwarding Server, and MAC settings to switch between test setups in one click.</p>
+            </div>
+          </div>
+
+          <form id="formSavePreset" class="input-actions">
+            <input id="presetName" type="text" placeholder="e.g. My Stalker Server · Override Mode" maxlength="60" required>
+            <button type="submit" class="btn primary sm">Save Current</button>
+          </form>
+
+          <div id="presetList" class="preset-list"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>Raw Config JSON</h2>
+              <p class="muted">Persisted locally to git-ignored <code>stalker-manager/manager-config.json</code> so your server URLs and MACs never leak into Git.</p>
+            </div>
+          </div>
+
+          <textarea id="rawConfigJson" class="mono code-area" rows="16"></textarea>
+
+          <div class="btn-row spread">
+            <div class="btn-row compact">
+              <button type="button" class="btn primary sm" id="btnApplyRawConfig">Apply JSON</button>
+              <button type="button" class="btn secondary sm" id="btnCopyConfig">Copy JSON</button>
+            </div>
+            <button type="button" class="btn danger sm" id="btnResetDefaults">Reset Defaults</button>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

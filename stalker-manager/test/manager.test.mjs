@@ -1,0 +1,289 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import {
+  extractMacFromRequest,
+  formatMacValue,
+  normalizeMac,
+  setCookieMac,
+} from '../config.mjs';
+import { startManager } from '../server.mjs';
+
+test('MAC normalization, cookie formatting, and extraction handle Stalker formats', () => {
+  assert.equal(normalizeMac('00-1a-79-aa-bb-cc'), '00:1A:79:AA:BB:CC');
+  assert.equal(normalizeMac('00%3A1a%3A79%3A01%3A02%3A03'), '00:1A:79:01:02:03');
+  assert.equal(normalizeMac('001a79010203', { uppercase: false }), '00:1a:79:01:02:03');
+  assert.equal(normalizeMac('not-a-mac'), null);
+
+  assert.equal(formatMacValue('00:1a:79:00:00:01', { urlEncode: true, uppercase: true }), '00%3A1A%3A79%3A00%3A00%3A01');
+  assert.equal(
+    setCookieMac('stb_lang=en; mac=00%3A00%3A00%3A00%3A00%3A00; timezone=UTC', '00:1A:79:00:00:01', { urlEncode: true }),
+    'mac=00%3A1A%3A79%3A00%3A00%3A01; stb_lang=en; timezone=UTC'
+  );
+
+  const fromCookie = extractMacFromRequest({ cookie: 'stb_lang=en; mac=00%3A1A%3A79%3A00%3A00%3A02' });
+  assert.equal(fromCookie.mac, '00:1A:79:00:00:02');
+  assert.equal(fromCookie.source, 'cookie');
+
+  const fromQuery = extractMacFromRequest({}, new URLSearchParams('type=stb&mac=02:11:22:33:44:55'));
+  assert.equal(fromQuery.mac, '02:11:22:33:44:55');
+  assert.equal(fromQuery.source, 'query');
+});
+
+test('Full Stalker flow through forwarder to built-in mock rewrites stream URLs and plays HLS', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kptv-mgr-'));
+  const configPath = join(dir, 'manager-config.json');
+  const mgr = await startManager({
+    port: 0,
+    configPath,
+    allowZeroPorts: true,
+    initialConfig: {
+      mockSource: { enabled: true, host: '127.0.0.1', port: 0, enforceMacRegistry: true, requireToken: true },
+      forwarder: { enabled: true, bindHost: '127.0.0.1', port: 0, rewriteUrls: true },
+      mac: { mode: 'passthrough', activeMac: '00:1A:79:00:00:01' },
+    },
+  });
+
+  try {
+    const state = mgr.getState();
+    assert.equal(state.mock.running, true);
+    assert.equal(state.forwarder.running, true);
+
+    // Run full 5-step Stalker scenario via API with registered active MAC
+    const scenRes = await fetch(mgr.url + '/api/test/scenario', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        scenario: 'full_sequence',
+        clientMac: '00:1A:79:00:00:01',
+        delivery: 'cookie',
+      }),
+    });
+    assert.equal(scenRes.status, 200);
+    const scen = await scenRes.json();
+    assert.equal(scen.passed, 5);
+    assert.equal(scen.total, 5);
+
+    // Verify URL rewriting kept stream cmd pointed at forwarder, not mock source
+    const linkStep = scen.steps[4];
+    const cmd = linkStep.json.js.cmd;
+    assert.ok(cmd.startsWith(`ffmpeg ${state.forwarder.localOrigin}/stream/`), `Unexpected cmd: ${cmd}`);
+    assert.ok(!cmd.includes(state.mock.origin), 'Stream URL should be rewritten from mock origin to forwarder origin');
+
+    // Fetch rewritten HLS playlist and first TS segment through forwarder
+    const m3u8Url = cmd.slice('ffmpeg '.length);
+    const m3u8Res = await fetch(m3u8Url);
+    assert.equal(m3u8Res.status, 200);
+    const playlist = await m3u8Res.text();
+    assert.match(playlist, /#EXTM3U/);
+    const segLine = playlist.split('\n').find(l => l.includes('.ts'));
+    assert.ok(segLine);
+    const segRes = await fetch(new URL(segLine.trim(), m3u8Url));
+    assert.equal(segRes.status, 200);
+    assert.ok((await segRes.arrayBuffer()).byteLength > 1000);
+
+    // Revoked MAC should be denied by mock source (403)
+    const deniedRes = await fetch(mgr.url + '/api/test/scenario', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        scenario: 'handshake',
+        clientMac: '02:AA:BB:CC:DD:03',
+        delivery: 'cookie',
+      }),
+    });
+    const denied = await deniedRes.json();
+    assert.equal(denied.steps[0].status, 403);
+  } finally {
+    await mgr.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('MAC fallback, override, and forwarder access guard policies work as configured', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kptv-mac-'));
+  const configPath = join(dir, 'manager-config.json');
+
+  // Spin up a custom echo upstream server to inspect exact headers & query received
+  const received = [];
+  const customUpstream = createServer((req, res) => {
+    received.push({ url: req.url, headers: { ...req.headers } });
+    const body = JSON.stringify({
+      js: {
+        echo_cookie: req.headers.cookie || null,
+        echo_url: req.url,
+        echo_diag_client: req.headers['x-kptv-client-mac'] || null,
+        echo_diag_fwd: req.headers['x-kptv-forwarded-mac'] || null,
+        cmd: `ffmpeg http://${req.headers.host}/live/ch1.m3u8`,
+      },
+    });
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(body);
+  });
+  customUpstream.listen(0, '127.0.0.1');
+  await once(customUpstream, 'listening');
+  const upstreamPort = customUpstream.address().port;
+
+  const mgr = await startManager({
+    port: 0,
+    configPath,
+    allowZeroPorts: true,
+    initialConfig: {
+      source: {
+        mode: 'custom',
+        url: `http://127.0.0.1:${upstreamPort}`,
+        apiPath: '/portal.php',
+      },
+      mockSource: { enabled: false, host: '127.0.0.1', port: 0 },
+      forwarder: { enabled: true, bindHost: '127.0.0.1', port: 0, rewriteUrls: true },
+      mac: {
+        mode: 'fallback',
+        activeMac: '00:1A:79:00:00:01',
+        sendInCookie: true,
+        sendInQuery: true,
+        urlEncodeCookie: true,
+        uppercase: true,
+        addDiagnosticHeader: true,
+        enforceAllowedMacs: false,
+      },
+    },
+  });
+
+  try {
+    const fwdOrigin = mgr.getState().forwarder.localOrigin;
+
+    // 1. Fallback mode with NO client MAC -> injects Active MAC
+    const r1 = await fetch(`${fwdOrigin}/portal.php?type=stb&action=handshake`);
+    assert.equal(r1.status, 200);
+    const j1 = await r1.json();
+    assert.ok(j1.js.echo_cookie.includes('mac=00%3A1A%3A79%3A00%3A00%3A01'));
+    assert.ok(j1.js.echo_url.includes('mac=00%3A1A%3A79%3A00%3A00%3A01'));
+    assert.equal(j1.js.echo_diag_fwd, '00:1A:79:00:00:01');
+    // cmd URL rewritten to forwarder origin
+    assert.equal(j1.js.cmd, `ffmpeg ${fwdOrigin}/live/ch1.m3u8`);
+
+    // 2. Fallback mode WITH client MAC -> preserves client MAC
+    const r2 = await fetch(`${fwdOrigin}/portal.php?type=stb&action=handshake`, {
+      headers: { cookie: 'mac=00%3A1A%3A79%3A00%3A00%3A02; stb_lang=en' },
+    });
+    const j2 = await r2.json();
+    assert.ok(j2.js.echo_cookie.includes('mac=00%3A1A%3A79%3A00%3A00%3A02'));
+    assert.ok(j2.js.echo_cookie.includes('stb_lang=en'));
+
+    // 3. Switch to Override mode via REST API
+    const upd = await fetch(mgr.url + '/api/config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mac: { mode: 'override', activeMac: '00:1A:79:00:00:01' } }),
+    });
+    assert.equal(upd.status, 200);
+
+    const r3 = await fetch(`${fwdOrigin}/portal.php?type=stb&action=get_profile`, {
+      headers: { cookie: 'mac=00%3A1A%3A79%3A00%3A00%3A02' },
+    });
+    const j3 = await r3.json();
+    assert.ok(j3.js.echo_cookie.includes('mac=00%3A1A%3A79%3A00%3A00%3A01'));
+    assert.equal(j3.js.echo_diag_client, '00:1A:79:00:00:02');
+    assert.equal(j3.js.echo_diag_fwd, '00:1A:79:00:00:01');
+
+    // 4. Enable Forwarder MAC Guard -> blocks unregistered/revoked incoming MAC before hitting upstream
+    const beforeCount = received.length;
+    await fetch(mgr.url + '/api/config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mac: { enforceAllowedMacs: true } }),
+    });
+
+    const rBlocked = await fetch(`${fwdOrigin}/portal.php?type=stb&action=handshake`, {
+      headers: { cookie: 'mac=02%3ADE%3AAD%3ABE%3AEF%3A99' },
+    });
+    assert.equal(rBlocked.status, 403);
+    assert.equal(received.length, beforeCount, 'Blocked request must not reach custom upstream');
+
+    // Active registered MAC still passes
+    const rAllowed = await fetch(`${fwdOrigin}/portal.php?type=stb&action=handshake`, {
+      headers: { cookie: 'mac=00%3A1A%3A79%3A00%3A00%3A02' },
+    });
+    assert.equal(rAllowed.status, 200);
+    assert.equal(received.length, beforeCount + 1);
+
+    // 5. Verify traffic log captured everything
+    const logRes = await fetch(mgr.url + '/api/logs');
+    const { logs } = await logRes.json();
+    assert.ok(logs.length >= 5);
+    assert.ok(logs.some(l => l.macAction === 'blocked' && l.status === 403));
+  } finally {
+    await mgr.close();
+    customUpstream.close();
+    customUpstream.closeAllConnections();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('Management API supports MAC profile CRUD, presets, connection probe, and UI serving', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kptv-api-'));
+  const configPath = join(dir, 'manager-config.json');
+  const mgr = await startManager({
+    port: 0,
+    configPath,
+    allowZeroPorts: true,
+    initialConfig: {
+      mockSource: { enabled: true, host: '127.0.0.1', port: 0 },
+      forwarder: { enabled: true, bindHost: '127.0.0.1', port: 0 },
+    },
+  });
+
+  try {
+    // UI loads cleanly
+    const htmlRes = await fetch(mgr.url + '/');
+    assert.equal(htmlRes.status, 200);
+    assert.match(await htmlRes.text(), /Stalker \/ Ministra Manager/);
+
+    // Add MAC profile
+    const addRes = await fetch(mgr.url + '/api/mac/profiles', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        label: 'Bedroom Box',
+        mac: '00-1a-79-11-22-33',
+        status: 'active',
+        setActive: true,
+      }),
+    });
+    assert.equal(addRes.status, 201);
+    const added = await addRes.json();
+    assert.equal(added.config.mac.activeMac, '00:1A:79:11:22:33');
+    const profile = added.config.mac.profiles.find(p => p.mac === '00:1A:79:11:22:33');
+    assert.ok(profile);
+
+    // Save preset
+    const presetRes = await fetch(mgr.url + '/api/presets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Bedroom Override Test' }),
+    });
+    assert.equal(presetRes.status, 201);
+    const withPreset = await presetRes.json();
+    const presetId = withPreset.config.presets[0].id;
+
+    // Connection probe checks both direct and via forwarder
+    const probeRes = await fetch(mgr.url + '/api/test/connection', { method: 'POST' });
+    assert.equal(probeRes.status, 200);
+    const probe = await probeRes.json();
+    assert.equal(probe.direct.status, 200);
+    assert.equal(probe.viaForwarder.status, 200);
+
+    // Delete profile then restore via preset
+    await fetch(`${mgr.url}/api/mac/profiles/${profile.id}`, { method: 'DELETE' });
+    const applyRes = await fetch(`${mgr.url}/api/presets/${presetId}/apply`, { method: 'POST' });
+    assert.equal(applyRes.status, 200);
+    const restored = await applyRes.json();
+    assert.equal(restored.config.mac.activeMac, '00:1A:79:11:22:33');
+  } finally {
+    await mgr.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
