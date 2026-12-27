@@ -7,11 +7,12 @@ import { fingerprint, isLocal, keyOf, openLocal, readSample, rejectSample, reply
 const catalog = await createCatalog();
 const index = new Map(catalog.map(item=>[keyOf(item),item]));
 
-// This HTTP view is the independent baseline for the comparison.
+// Only the comparison runner needs the direct HTTP baseline. Ordinary player
+// requests go through the forwarder and use the private worker channel below.
 const server = createServer(async (req,res)=>{
   try {
     const packet = isLocal(req) && await readSample(req,index);
-    if (!packet) return rejectSample(res);
+    if (!packet?.headers['x-sample-case']) return rejectSample(res);
     sendReply(res,replyFor(index.get(keyOf(packet))));
   } catch {res.destroy();}
 });

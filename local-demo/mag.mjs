@@ -46,9 +46,7 @@ function send(req,res,type,body,seekable=false) {
 
 // Only the three fixed clips are exposed. The app constructs a new, anonymous
 // fixture request by name. No request header, viewer data or URL goes upstream.
-export async function startMag({adapter,port=8796,box=null}, readFixture) {
-  const nic=getAdapter(adapter);
-  if(box && (!onNetwork(nic,box) || box===nic.address)) throw new Error('Choose a different box address on the selected subnet.');
+export async function createTvPlayer(readFixture) {
   const list=await readFixture('/sample/channels');
   const {channels}=JSON.parse(Buffer.from(list.body).toString('utf8'));
   const resources=new Set(),live=new Map();
@@ -68,6 +66,30 @@ export async function startMag({adapter,port=8796,box=null}, readFixture) {
     ['/font.woff2',['../browser-prototype/node_modules/@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2','font/woff2']],
   ]);
   const started=performance.now();
+  return async function servePlayer(req,res,path,count=()=>{}) {
+    if(live.has(path)) {
+      count('playlistLoads');
+      return send(req,res,'application/vnd.apple.mpegurl',livePlaylist(live.get(path),performance.now()-started));
+    }
+    if(files.has(path) || path==='/index.html') {
+      const [file,type]=files.get(path) || files.get('/');
+      let bytes=await readFile(new URL(file,import.meta.url));
+      if(file==='mag/index.html') count('portalViews');
+      if(file==='mag/tv.js') bytes=bytes.toString('utf8').replace('/* MOCK_CHANNELS */[]',JSON.stringify(channels));
+      return send(req,res,type,bytes);
+    }
+    if(resources.has(path)) {
+      const sample=await readFixture(path);
+      if(path.endsWith('.ts')) count('segments');
+      return send(req,res,sample.headers['Content-Type'],sample.body,true);
+    }
+    res.writeHead(404).end();
+  };
+}
+
+export async function startMag({adapter,port=8796,box=null}, servePlayer) {
+  const nic=getAdapter(adapter);
+  if(box && (!onNetwork(nic,box) || box===nic.address)) throw new Error('Choose a different box address on the selected subnet.');
   const stats={portalViews:0,playlistLoads:0,segments:0,lastActivity:null};
   let origin;
   const viewer=createServer({requestTimeout:10000,headersTimeout:8000},async(req,res)=>{
@@ -85,23 +107,7 @@ export async function startMag({adapter,port=8796,box=null}, readFixture) {
         stats[what]++;
         stats.lastActivity=new Date().toISOString();
       };
-      if(live.has(path)) {
-        count('playlistLoads');
-        return send(req,res,'application/vnd.apple.mpegurl',livePlaylist(live.get(path),performance.now()-started));
-      }
-      if(files.has(path) || path==='/index.html') {
-        const [file,type]=files.get(path) || files.get('/');
-        let bytes=await readFile(new URL(file,import.meta.url));
-        if(file==='mag/index.html') count('portalViews');
-        if(file==='mag/tv.js') bytes=bytes.toString('utf8').replace('/* MOCK_CHANNELS */[]',JSON.stringify(channels));
-        return send(req,res,type,bytes);
-      }
-      if(resources.has(path)) {
-        const sample=await readFixture(path);
-        if(path.endsWith('.ts')) count('segments');
-        return send(req,res,sample.headers['Content-Type'],sample.body,true);
-      }
-      res.writeHead(404).end();
+      await servePlayer(req,res,path,count);
     } catch {
       if(res.headersSent) res.destroy();
       else res.writeHead(503).end('Local demo temporarily unavailable.');

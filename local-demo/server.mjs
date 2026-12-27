@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createCatalog } from './catalog.mjs';
 import { compareAll } from './compare.mjs';
-import { startMag } from './mag.mjs';
+import { createTvPlayer, startMag } from './mag.mjs';
 import { fingerprint, isLocal, keyOf, LOOPBACK, openLocal, readSample, rejectSample, sendReply } from './samples.mjs';
 
 const assets=new Map([
@@ -37,7 +37,7 @@ export async function startDemo({port=8794,referencePort=8795,mag=null}={}) {
   const index=new Map(catalog.map(item=>[keyOf(item),item]));
   const receipts=new Map();
   const worker=new Worker(new URL('./mock.mjs',import.meta.url),{workerData:{port:referencePort}});
-  let frontPort,mockPort,report,pending,tv;
+  let frontPort,mockPort,report,pending,tv,servePlayer;
   const verify=()=>{
     if (!pending) pending=compareAll({catalog,frontPort,mockPort,receipts})
       .then(result=>report=result).finally(()=>pending=null);
@@ -46,6 +46,17 @@ export async function startDemo({port=8794,referencePort=8795,mag=null}={}) {
   const front=createServer(async (req,res)=>{
     try {
       if (!isLocal(req)) return rejectSample(res);
+      // Live playlists repeat the same five segments. Strip only their sequence
+      // counter before forwarding a fixed segment. Never treat it as a target.
+      const livePart=/^(\/sample\/(?:ridge|tide|orbit)\/part0[0-4]\.ts)\?v=\d+$/.exec(req.url);
+      if (livePart) {
+        if (!['GET','HEAD'].includes(req.method) || req.headers.cookie || req.headers.authorization)
+          return rejectSample(res);
+        res.setHeader('Cache-Control','no-store');
+        res.setHeader('Cross-Origin-Resource-Policy','same-origin');
+        res.setHeader('X-Content-Type-Options','nosniff');
+        return await servePlayer(req,res,livePart[1]);
+      }
       if (req.url.startsWith('/sample/')) {
         const packet=await readSample(req,index);
         if (!packet) return rejectSample(res);
@@ -55,6 +66,11 @@ export async function startDemo({port=8794,referencePort=8795,mag=null}={}) {
       res.setHeader('Content-Security-Policy',"default-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
       res.setHeader('Cross-Origin-Resource-Policy','same-origin');
       res.setHeader('X-Content-Type-Options','nosniff');
+      if (req.method==='GET' || req.method==='HEAD') {
+        if (req.url==='/watch' || req.url==='/watch/') return await servePlayer(req,res,'/');
+        if (req.url==='/tv.js' || req.url==='/tv.css' || req.url.startsWith('/live/'))
+          return await servePlayer(req,res,req.url);
+      }
       if (req.method==='GET' && assets.has(req.url)) {
         const [name,type]=assets.get(req.url);
         const content=await readFile(new URL(name,import.meta.url));
@@ -85,13 +101,15 @@ export async function startDemo({port=8794,referencePort=8795,mag=null}={}) {
   try {
     [{port:mockPort}]=await once(worker,'message');
     worker.on('error',()=>{ tv?.close();front.close();front.closeAllConnections(); });
-    frontPort=await openLocal(front,port);
-    await verify();
-    if (mag) tv=await startMag(mag,path=>{
+    // Both players read the same three channels through the same forwarder.
+    servePlayer=await createTvPlayer(path=>{
       const sample=index.get('GET '+path);
       if(!sample || sample.request.length) throw new Error('Unknown demo sample.');
       return forwardSample(worker,{method:'GET',path:sample.path,headers:{},body:sample.request},receipts);
     });
+    frontPort=await openLocal(front,port);
+    await verify();
+    if (mag) tv=await startMag(mag,servePlayer);
     return {
       url:'http://'+LOOPBACK+':'+frontPort,
       reference:'http://'+LOOPBACK+':'+mockPort,
@@ -123,6 +141,6 @@ if (process.argv[1]===fileURLToPath(import.meta.url)) {
     finally {await app.close();}
   } else {
     if(app.tv) console.log('MAG portal  '+app.tv.origin+'/');
-    console.log('Local demo  '+app.url+'\nMock catalogue  '+app.reference+'/sample/channels\nPress Ctrl+C to stop.');
+    console.log('Watch KPTV through the forwarder  '+app.url+'/watch\nForwarding checks  '+app.url+'/\nPress Ctrl+C to stop both services.');
   }
 }

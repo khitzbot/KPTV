@@ -41,6 +41,37 @@ test('simultaneous catalogue, guide, POST, redirect, error and binary results st
   }));
 });
 
+test('regular clients can only watch the fixed channels through the forwarder',async()=>{
+  for (const path of ['/watch','/sample/channels','/live/ridge.m3u8','/sample/ridge/part00.ts']) {
+    assert.equal((await fetch(app.reference+path)).status,404,path);
+  }
+  const watch=await fetch(app.url+'/watch');
+  assert.equal(watch.status,200);
+  assert.match(await watch.text(),/src="\/tv\.js"/);
+  const {channels}=await (await fetch(app.url+'/sample/channels')).json();
+  assert.equal(channels.length,3);
+  for (const {id} of channels) {
+    const playlist=await fetch(app.url+'/live/'+id+'.m3u8');
+    assert.equal(playlist.status,200);
+    const parts=(await playlist.text()).split('\n').filter(line=>line && !line.startsWith('#'));
+    assert.equal(parts.length,6);
+    for (const part of parts) {
+      assert.ok(part.startsWith('/sample/'+id+'/'));
+      const source=catalog.find(item=>item.path===part.split('?')[0]);
+      assert.ok(source,part);
+      const result=await fetch(app.url+part);
+      assert.equal(result.status,200);
+      assert.deepEqual(Buffer.from(await result.arrayBuffer()),source.body);
+    }
+  }
+  const range=await fetch(app.url+'/sample/ridge/part00.ts?v=0',{headers:{Range:'bytes=0-187'}});
+  assert.equal(range.status,206);
+  assert.equal((await range.arrayBuffer()).byteLength,188);
+  for(const path of ['/live/unknown.m3u8','/sample/ridge/part05.ts?v=0','/sample/tide/part00.ts?v=1&extra=1']) {
+    assert.equal((await fetch(app.url+path)).status,404,path);
+  }
+});
+
 test('repeating the run produces fresh receipts, same hashes and an accurate public report',async()=>{
   const original=app.report;
   const result=await fetch(app.url+'/run',{method:'POST',headers:{Origin:app.url,'X-Demo-Run':'verify'}});

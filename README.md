@@ -4,26 +4,25 @@ KPTV is a small IPTV test project with three original, silent channels. Alpine D
 
 ![KPTV channel selection screen showing all three original sample channels](local-demo/mag-home.png)
 
-## Start on Windows
+## Watch through the forwarder
 
-Install Node.js 24 with npm. Double-click **Start Relay.cmd** for the browser player or **Start Local Demo.cmd** for the forwarding dashboard. Each launcher installs missing dependencies from the lockfile on first use. Keep its terminal open while watching. Press Ctrl+C in that terminal to stop it.
+Open **[Watch KPTV](http://127.0.0.1:8794/watch)** on the PC running the demo. Click a channel, or press **1**, **2** or **3**. Use **Esc** to return to the menu. The [forwarding dashboard](http://127.0.0.1:8794/) includes a **Watch TV** link and a report for all 27 comparison cases.
 
-For a manual start from the repository root, run the install once and start each desired service in its own terminal.
+On Windows, install Node.js 24 with npm and double-click **Start Local Demo.cmd**. It installs missing dependencies on first use and starts both services. Keep the terminal open while watching. Ctrl+C stops both services. For a manual start from the repository root, run these commands.
 
 ```powershell
 npm.cmd --prefix browser-prototype ci --ignore-scripts
-npm.cmd --prefix browser-prototype start
-```
-
-```powershell
 node local-demo/server.mjs
 ```
 
-| Component | Where to open it | What to expect |
+The browser talks only to the forwarder on port 8794. It gets the channel list, posters and video segments from the mock IPTV worker through a private message channel. The player generates a rolling playlist for each channel. Port 8795 is reserved for the automated comparison. Ordinary requests to the direct catalogue return 404. No playlist import or account is needed.
+
+## Other components
+
+| Component | How to use it | What to expect |
 | --- | --- | --- |
-| [Browser player](browser-prototype/README.md) | [Player on port 8793](http://127.0.0.1:8793/) | Watch the demos, switch channels, search and save favorites. |
-| [Forwarding dashboard](local-demo/README.md) | [Checks on port 8794](http://127.0.0.1:8794/) | Compare the 27 fixed examples, review individual hashes and download a report. |
-| [Mock catalogue](local-demo/catalog.mjs) | [Catalogue on port 8795](http://127.0.0.1:8795/sample/channels) | Direct reference responses from a local worker. |
+| [Forwarding checks](local-demo/README.md) | [Open dashboard](http://127.0.0.1:8794/) | Compare sample responses, review hashes and download a report. |
+| [Browser prototype](browser-prototype/README.md) | **Start Relay.cmd** starts a separate app on port 8793. | Experiment with playlists, search and favorites. It runs independently of the forwarding demo. |
 | [MAG TV menu](local-demo/TV.md) | Optional LAN mode on port 8796 | Use the remote to select live loops on a compatible box. Disabled by default. |
 | [Phone demo](local-demo/phone/README.md) | [Time-limited setup page](https://relay-tv-tllobgne0.palemusic64.chatgpt.site/c/) | Separate read-only service with one synthetic registration. Scheduled expiry is December 28, 2026 at 04:40 UTC. |
 | [Device authorization example](device-guard/README.md) | Standalone library | Enforce server-controlled device registration with mutual TLS. |
@@ -41,10 +40,13 @@ Use Chrome for browser tests, Python with `cryptography` for device tests, and F
 ```powershell
 node --test browser-prototype/test/*.test.mjs local-demo/test/*.test.mjs device-guard/test/*.test.mjs
 npm.cmd --prefix browser-prototype run test:browser
+node local-demo/test/watch.mjs
 node local-demo/test/viewer.mjs
 node local-demo/test/mag-viewer.mjs
 node local-demo/phone/bundle.mjs
 ```
+
+To check the running instance, use `node local-demo/test/watch.mjs --running`. It verifies all three channels in Chrome and fails if the player requests any other origin.
 
 [Browser screenshot](browser-prototype/viewer.png) · [Desktop test dashboard](local-demo/desktop-check.png) · [Mobile dashboard](local-demo/mobile-check.png) · [Phone setup](local-demo/phone/preview.png)
 

@@ -70,7 +70,8 @@ footer{font-weight:500;line-height:1.8;padding:25px 0 60px}
   .headings{font-size:11px}.head{flex-wrap:wrap;margin-top:23px}
 }
 @media(max-width:545px){
-  .section{display:none}.actions{width:100%}.actions>*{flex:1;font-size:13px;padding:10px}
+  .section{display:none}.actions{width:100%;gap:6px}.actions>*{flex:auto;font-size:12px;padding:10px 5px}
+  .actions svg{display:none}
   .results{align-items:flex-start;flex-direction:column;margin-bottom:12px}
   .row{grid-template-columns:1.5fr .4fr .7fr;padding:12px 10px;gap:6px;font-size:12px}
   .row>:nth-child(3){display:none}.headings{font-size:10px}.pass{font-size:11px}
