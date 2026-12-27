@@ -7,6 +7,7 @@ private/
 *.pfx
 *.p12
 /local-demo/mag-config.json
+/stalker-manager/manager-config.json
 
 # The Sites checkout has its own Git history. All Worker inputs are in local-demo/phone.
 /sites/
