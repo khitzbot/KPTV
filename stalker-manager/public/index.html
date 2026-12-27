@@ -94,6 +94,12 @@
               </label>
             </div>
 
+            <label class="field">
+              <span>Public External URL <small class="muted">(optional · e.g. Dynu.net domain or reverse proxy)</small></span>
+              <input id="fwdPublicUrl" type="text" placeholder="http://mybox.dynu.net:8796  or  https://mybox.dynu.net" autocomplete="off">
+            </label>
+            <div class="url-hint">Used for your copyable external portal link and stream URL rewriting when accessed over the internet. Bind to <code>0.0.0.0</code>, port-forward on your router (or use an HTTPS tunnel/reverse proxy), and enable <strong>MAC Guard</strong> on the MAC Address tab.</div>
+
             <div class="urls-box" id="fwdListenUrlsBox">
               <div class="urls-head">Active Client Portal URLs</div>
               <div id="fwdListenUrls" class="url-list"></div>
@@ -105,6 +111,13 @@
                 <span>
                   <strong>Rewrite source URLs in responses</strong>
                   <small>Replaces source origin in Stalker JSON <code>cmd</code>, <code>logo</code>, <code>Location</code>, and HLS manifests so streams stay routed through this forwarder.</small>
+                </span>
+              </label>
+              <label class="check">
+                <input type="checkbox" id="fwdTrustProxy">
+                <span>
+                  <strong>Trust reverse-proxy headers</strong>
+                  <small>Uses <code>X-Forwarded-Proto</code>, <code>X-Forwarded-Host</code>, and <code>X-Forwarded-For</code> when behind Caddy, Nginx, or Cloudflare Tunnel.</small>
                 </span>
               </label>
               <label class="check">
@@ -150,11 +163,33 @@
           </div>
 
           <form id="formSource" class="form-stack">
-            <div id="customSourceFields">
+            <div id="customSourceFields" class="form-stack">
               <label class="field">
-                <span>Source Server URL</span>
-                <input id="srcUrl" type="url" placeholder="http://192.168.1.50:88" autocomplete="off">
+                <span>Source Server URL <small class="muted">(domain, DynDNS redirector, full portal URL, or IP)</small></span>
+                <input id="srcUrl" type="text" placeholder="http://portal.dyndns.example  or  https://tv.example.com/stalker_portal/c/" autocomplete="off">
               </label>
+              <div class="url-hint" id="srcUrlHint">Accepts full URLs with domain names, <code>https://</code> or <code>http://</code>, optional port, and optional portal path (e.g. <code>/c/</code> or <code>/stalker_portal/c/</code>).</div>
+
+              <div class="sub-box">
+                <div class="sub-box-head">
+                  <strong>Dynamic Redirect Resolution (DynDNS / Rotating Host)</strong>
+                  <button type="button" class="btn secondary xs" id="btnResolveSource">Resolve Now</button>
+                </div>
+                <div class="field-row">
+                  <label class="check grow">
+                    <input type="checkbox" id="srcFollowRedirects">
+                    <span>
+                      <strong>Follow upstream 301/302 redirects automatically</strong>
+                      <small>Keep your stable entry URL here; KPTV resolves the current target host behind redirects and auto-refreshes if it rotates.</small>
+                    </span>
+                  </label>
+                  <label class="field w-port">
+                    <span>Cache TTL (s)</span>
+                    <input id="srcRedirectTtl" type="number" min="0" max="86400" step="30">
+                  </label>
+                </div>
+                <div class="mini-stats" id="resolvedRedirectStatus">Not resolved yet — click Resolve Now or Test Connection.</div>
+              </div>
             </div>
 
             <div id="mockSourceFields" class="sub-box">

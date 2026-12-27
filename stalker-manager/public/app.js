@@ -143,16 +143,23 @@ function renderTopology() {
     : 'Click Start Forwarder to listen for clients';
 
   // Topology Hop 3 (Source server)
-  $('topoSourceMode').textContent = effectiveSource.mode === 'mock' ? 'Built-in Mock' : 'Custom Server';
+  const resolved = state.resolvedSource;
+  $('topoSourceMode').textContent = effectiveSource.mode === 'mock'
+    ? 'Built-in Mock'
+    : (resolved?.redirected ? 'DynDNS → Redirect' : 'Custom Server');
   $('topoSourceMode').className = 'tag ' + (srcOnline ? 'ok' : 'danger');
-  $('topoSourceUrl').textContent = effectiveSource.origin + config.source.apiPath;
+  $('topoSourceUrl').textContent = effectiveSource.mode === 'custom' && resolved?.redirected
+    ? `${effectiveSource.url} → ${resolved.origin}${config.source.apiPath}`
+    : effectiveSource.origin + config.source.apiPath;
   $('topoSourceMeta').textContent = effectiveSource.mode === 'mock'
     ? `Mock MAC check ${config.mockSource.enforceMacRegistry ? 'ON' : 'OFF'} · Token ${config.mockSource.requireToken ? 'ON' : 'OFF'}`
-    : `Timeout ${config.source.timeoutMs} ms · TLS verify ${config.source.rejectUnauthorized ? 'ON' : 'OFF'}`;
+    : (resolved?.redirected
+      ? `Resolved to ${resolved.resolvedUrl} · Follow redirects ON`
+      : `Follow redirects ${config.source.followRedirects ? 'ON' : 'OFF'} · Timeout ${config.source.timeoutMs} ms`);
 }
 
 function renderServerForms() {
-  const { config, interfaces, forwarder, mock } = state;
+  const { config, interfaces, forwarder, mock, resolvedSource } = state;
 
   // Bind host dropdown
   const select = $('fwdBindHost');
@@ -168,6 +175,8 @@ function renderServerForms() {
   select.value = config.forwarder.bindHost;
 
   $('fwdPort').value = config.forwarder.port;
+  $('fwdPublicUrl').value = config.forwarder.publicUrl || '';
+  $('fwdTrustProxy').checked = Boolean(config.forwarder.trustProxy);
   $('fwdRewriteUrls').checked = Boolean(config.forwarder.rewriteUrls);
   $('fwdPreserveHost').checked = Boolean(config.forwarder.preserveHost);
   $('fwdLogBodies').checked = Boolean(config.forwarder.logBodies);
@@ -181,7 +190,10 @@ function renderServerForms() {
   } else {
     for (const item of forwarder.listenUrls) {
       const row = makeEl('div', null, 'url-item');
-      row.append(makeEl('code', item.portalUrl));
+      const left = makeEl('div', null, 'btn-row compact');
+      if (item.isPublic) left.append(makeEl('span', 'Public', 'tag ok'));
+      left.append(makeEl('code', item.portalUrl));
+      row.append(left);
       const copyBtn = makeEl('button', 'Copy', 'btn ghost xs');
       copyBtn.type = 'button';
       copyBtn.onclick = () => copyText(item.portalUrl, 'Portal URL copied');
@@ -191,8 +203,10 @@ function renderServerForms() {
   }
 
   // Source mode toggle
-  setSourceModeUI(config.source.mode);
   $('srcUrl').value = config.source.url;
+  $('srcFollowRedirects').checked = Boolean(config.source.followRedirects);
+  $('srcRedirectTtl').value = config.source.redirectCacheSeconds ?? 300;
+  setSourceModeUI(config.source.mode);
   $('srcPortalPath').value = config.source.portalPath;
   $('srcApiPath').value = config.source.apiPath;
   $('srcTimeout').value = config.source.timeoutMs;
@@ -201,6 +215,21 @@ function renderServerForms() {
   $('srcExtraHeaders').value = Object.keys(config.source.extraHeaders || {}).length
     ? JSON.stringify(config.source.extraHeaders, null, 2)
     : '';
+
+  const statusLine = $('resolvedRedirectStatus');
+  if (!config.source.followRedirects) {
+    statusLine.textContent = 'Redirect following is OFF (requests go directly to the configured URL).';
+  } else if (resolvedSource && resolvedSource.entryUrl === config.source.url) {
+    if (resolvedSource.error) {
+      statusLine.textContent = `Last resolve error: ${resolvedSource.error}`;
+    } else if (resolvedSource.redirected) {
+      statusLine.textContent = `Resolved (${formatTime(resolvedSource.resolvedAt)}): ${resolvedSource.redirectChain.join(' → ')}`;
+    } else {
+      statusLine.textContent = `No redirect (${formatTime(resolvedSource.resolvedAt)}): ${resolvedSource.resolvedUrl}`;
+    }
+  } else {
+    statusLine.textContent = 'Not resolved yet — click Resolve Now or Test Connection.';
+  }
 
   // Mock source fields
   $('mockHost').value = config.mockSource.host;
@@ -217,12 +246,74 @@ function renderServerForms() {
     (mock.stats.lastMac ? ` · Last MAC: ${mock.stats.lastMac}` : '');
 }
 
+function parseClientSourceUrl(input) {
+  let trimmed = String(input || '').trim();
+  if (!trimmed) return null;
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
+    trimmed = 'http://' + trimmed;
+  }
+  let u;
+  try { u = new URL(trimmed); } catch { return null; }
+  if (!['http:', 'https:'].includes(u.protocol) || !u.hostname) return null;
+
+  const rawPath = u.pathname.replace(/\/+$/, '');
+  let detectedPortalPath = null;
+  let detectedApiPath = null;
+  if (rawPath === '/stalker_portal/c' || rawPath === '/stalker_portal') {
+    detectedPortalPath = '/stalker_portal/c/';
+    detectedApiPath = '/stalker_portal/server/load.php';
+  } else if (rawPath === '/c') {
+    detectedPortalPath = '/c/';
+    detectedApiPath = '/portal.php';
+  } else if (/\.php$/i.test(rawPath)) {
+    detectedApiPath = rawPath;
+    if (rawPath.startsWith('/stalker_portal/')) {
+      detectedPortalPath = '/stalker_portal/c/';
+    } else {
+      const parent = rawPath.replace(/\/[^/]+$/, '').replace(/\/server$/i, '');
+      detectedPortalPath = (parent || '') + '/c/';
+    }
+  } else if (/\/c$/i.test(rawPath)) {
+    const prefix = rawPath.slice(0, -2);
+    detectedPortalPath = prefix + '/c/';
+    detectedApiPath = prefix + '/server/load.php';
+  } else if (rawPath) {
+    detectedPortalPath = rawPath + '/c/';
+    detectedApiPath = rawPath + '/server/load.php';
+  }
+  return { origin: u.origin, detectedPortalPath, detectedApiPath };
+}
+
+function updateSourceUrlHint(applyDetectedPaths = false) {
+  const hint = $('srcUrlHint');
+  const raw = $('srcUrl').value.trim();
+  if (!raw) {
+    hint.textContent = 'Accepts full URLs with domain names, https:// or http://, optional port, and optional portal path (e.g. /c/ or /stalker_portal/c/).';
+    return;
+  }
+  const parsed = parseClientSourceUrl(raw);
+  if (!parsed) {
+    hint.textContent = 'Enter a valid URL such as https://portal.example.com/c/ or http://tv.mydomain.com/stalker_portal/c/';
+    return;
+  }
+  if (applyDetectedPaths && parsed.detectedPortalPath) {
+    $('srcPortalPath').value = parsed.detectedPortalPath;
+  }
+  if (applyDetectedPaths && parsed.detectedApiPath) {
+    $('srcApiPath').value = parsed.detectedApiPath;
+  }
+  hint.textContent = parsed.detectedApiPath
+    ? `Origin: ${parsed.origin} · Detected Portal: ${parsed.detectedPortalPath} · API: ${parsed.detectedApiPath}`
+    : `Origin: ${parsed.origin} · Uses Portal Entry Path and API Endpoint Path below.`;
+}
+
 function setSourceModeUI(mode) {
   all('[data-source-mode]').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.sourceMode === mode);
   });
   $('mockSourceFields').hidden = mode !== 'mock';
   $('customSourceFields').hidden = mode !== 'custom';
+  if (mode === 'custom') updateSourceUrlHint(false);
 }
 
 function updateMacWirePreview() {
@@ -431,6 +522,11 @@ function renderTraffic() {
       up.append(makeEl('strong', 'Upstream URL: '), makeEl('code', entry.upstreamUrl));
       body.append(up);
     }
+    if (entry.redirectChain && entry.redirectChain.length > 1) {
+      const rc = makeEl('div');
+      rc.append(makeEl('strong', 'Redirect Chain: '), makeEl('code', entry.redirectChain.join(' → ')));
+      body.append(rc);
+    }
     if (entry.error) {
       body.append(makeEl('div', `Error: ${entry.error}`, 'tag danger'));
     }
@@ -521,6 +617,10 @@ all('[data-source-mode]').forEach(btn => {
   btn.addEventListener('click', () => setSourceModeUI(btn.dataset.sourceMode));
 });
 
+$('srcUrl').addEventListener('input', () => updateSourceUrlHint(false));
+$('srcUrl').addEventListener('change', () => updateSourceUrlHint(true));
+$('srcUrl').addEventListener('paste', () => setTimeout(() => updateSourceUrlHint(true), 0));
+
 all('[data-path-preset]').forEach(btn => {
   btn.addEventListener('click', () => {
     const preset = PATH_PRESETS[btn.dataset.pathPreset];
@@ -592,6 +692,8 @@ $('formForwarder').onsubmit = async e => {
         forwarder: {
           bindHost: $('fwdBindHost').value,
           port: Number($('fwdPort').value),
+          publicUrl: $('fwdPublicUrl').value.trim(),
+          trustProxy: $('fwdTrustProxy').checked,
           rewriteUrls: $('fwdRewriteUrls').checked,
           preserveHost: $('fwdPreserveHost').checked,
           logBodies: $('fwdLogBodies').checked,
@@ -623,6 +725,8 @@ $('formSource').onsubmit = async e => {
           portalPath: $('srcPortalPath').value.trim(),
           apiPath: $('srcApiPath').value.trim(),
           timeoutMs: Number($('srcTimeout').value),
+          followRedirects: $('srcFollowRedirects').checked,
+          redirectCacheSeconds: Number($('srcRedirectTtl').value),
           userAgent: $('srcUserAgent').value.trim(),
           rejectUnauthorized: $('srcRejectUnauthorized').checked,
           extraHeaders,
@@ -643,6 +747,43 @@ $('formSource').onsubmit = async e => {
   }
 };
 
+$('btnResolveSource').onclick = async () => {
+  const btn = $('btnResolveSource');
+  btn.disabled = true;
+  try {
+    // Save current URL and redirect settings first so Resolve Now tests what the user typed
+    const urlVal = $('srcUrl').value.trim();
+    if (!urlVal) throw new Error('Enter a Source Server URL first.');
+    await api('/config', {
+      method: 'PUT',
+      body: {
+        source: {
+          mode: 'custom',
+          url: urlVal,
+          followRedirects: true,
+          redirectCacheSeconds: Number($('srcRedirectTtl').value || 300),
+        },
+      },
+    });
+    const { resolved, state: nextState } = await api('/source/resolve', {
+      method: 'POST',
+      body: { applyPaths: true },
+    });
+    applyState(nextState);
+    if (resolved?.error) {
+      showBanner('Redirect resolution error: ' + resolved.error);
+    } else if (resolved?.redirected) {
+      notify(`Resolved redirect → ${resolved.origin}${resolved.detectedPortalPath || ''}`);
+    } else {
+      notify('URL reached directly (no redirect)');
+    }
+  } catch (err) {
+    showBanner(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+};
+
 async function runProbe() {
   const box = $('probeResult');
   box.hidden = false;
@@ -650,6 +791,13 @@ async function runProbe() {
   try {
     const res = await api('/test/connection', { method: 'POST' });
     box.replaceChildren();
+    if (res.resolved?.redirected) {
+      const chainRow = makeEl('div', null, 'probe-row');
+      const left = makeEl('div');
+      left.append(makeEl('strong', 'Redirect Chain: '), makeEl('code', res.resolved.redirectChain.join(' → ')));
+      chainRow.append(left, makeEl('span', 'Resolved', 'tag ok'));
+      box.append(chainRow);
+    }
     const renderLine = (label, r) => {
       const row = makeEl('div', null, 'probe-row');
       const left = makeEl('div');

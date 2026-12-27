@@ -6,6 +6,7 @@ import {
   extractMacFromRequest,
   formatMacValue,
   listNetworkInterfaces,
+  parseSourceUrl,
   removeCookieMac,
   setCookieMac,
 } from './config.mjs';
@@ -19,6 +20,18 @@ const HOP_BY_HOP = new Set([
   'trailers',
   'transfer-encoding',
   'upgrade',
+  // Strip Cloudflare/proxy loop headers so upstream servers behind Cloudflare do not reject requests
+  'cdn-loop',
+  'cf-connecting-ip',
+  'cf-ipcountry',
+  'cf-ray',
+  'cf-visitor',
+  'cf-worker',
+  'cf-ew-via',
+  'true-client-ip',
+  'x-forwarded-for',
+  'x-forwarded-host',
+  'x-forwarded-proto',
 ]);
 
 const MAX_LOG_ENTRIES = 120;
@@ -67,8 +80,17 @@ function readRequestBody(req, maxBytes = 10 * 1024 * 1024) {
   });
 }
 
-function buildListenUrls(bindHost, port, portalPath) {
+function buildListenUrls(bindHost, port, portalPath, publicUrl = '') {
   const cleanPortal = portalPath.startsWith('/') ? portalPath : '/' + portalPath;
+  const urls = [];
+  if (publicUrl) {
+    urls.push({
+      host: 'public',
+      isPublic: true,
+      rootUrl: publicUrl,
+      portalUrl: `${publicUrl}${cleanPortal}`,
+    });
+  }
   const hosts = [];
   if (bindHost === '0.0.0.0') {
     hosts.push('127.0.0.1');
@@ -78,11 +100,15 @@ function buildListenUrls(bindHost, port, portalPath) {
   } else {
     hosts.push(bindHost);
   }
-  return hosts.map(host => ({
-    host,
-    rootUrl: `http://${host}:${port}`,
-    portalUrl: `http://${host}:${port}${cleanPortal}`,
-  }));
+  for (const host of hosts) {
+    urls.push({
+      host,
+      isPublic: false,
+      rootUrl: `http://${host}:${port}`,
+      portalUrl: `http://${host}:${port}${cleanPortal}`,
+    });
+  }
+  return urls;
 }
 
 export function resolveEffectiveSource(cfg, mockStatus) {
@@ -91,15 +117,20 @@ export function resolveEffectiveSource(cfg, mockStatus) {
     return {
       mode: 'mock',
       origin,
+      basePath: '',
       url: origin,
       available: Boolean(mockStatus?.running),
     };
   }
-  const parsed = new URL(cfg.source.url);
+  const parsed = parseSourceUrl(cfg.source.url);
+  if (!parsed) {
+    throw new Error('Invalid custom source server URL.');
+  }
   return {
     mode: 'custom',
     origin: parsed.origin,
-    url: parsed.href.replace(/\/+$/, ''),
+    basePath: parsed.basePath,
+    url: parsed.url,
     available: true,
   };
 }
@@ -152,6 +183,8 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
   let server = null;
   let actualHost = null;
   let actualPort = null;
+  let resolvedCache = null;
+  let inflightResolve = null;
   const logs = [];
   const uniqueMacs = new Set();
   const stats = {
@@ -173,6 +206,14 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
     logs.length = 0;
   }
 
+  function clearResolvedCache() {
+    resolvedCache = null;
+  }
+
+  function getResolvedSource() {
+    return resolvedCache ? { ...resolvedCache } : null;
+  }
+
   function resetStats() {
     stats.totalRequests = 0;
     stats.okResponses = 0;
@@ -183,7 +224,102 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
     uniqueMacs.clear();
   }
 
-  function proxyUpstream(targetUrl, method, headers, body, cfg) {
+  function probeSingleHop(urlObj, cfg) {
+    return new Promise((resolve, reject) => {
+      const isHttps = urlObj.protocol === 'https:';
+      const transport = isHttps ? httpsRequest : httpRequest;
+      const headers = {
+        'accept-encoding': 'identity',
+        host: urlObj.host,
+        ...(cfg.source.userAgent ? { 'user-agent': cfg.source.userAgent } : {}),
+      };
+      for (const [k, v] of Object.entries(cfg.source.extraHeaders || {})) {
+        headers[k.toLowerCase()] = v;
+      }
+      const options = {
+        protocol: urlObj.protocol,
+        hostname: urlObj.hostname,
+        port: urlObj.port || (isHttps ? 443 : 80),
+        path: urlObj.pathname + urlObj.search,
+        method: 'GET',
+        headers,
+        timeout: cfg.source.timeoutMs,
+      };
+      if (isHttps) options.rejectUnauthorized = cfg.source.rejectUnauthorized;
+
+      const req = transport(options, res => {
+        const statusCode = res.statusCode || 0;
+        const location = res.headers.location || null;
+        res.destroy();
+        resolve({ statusCode, location });
+      });
+      req.on('timeout', () => req.destroy(new Error(`Redirect probe timed out after ${cfg.source.timeoutMs} ms`)));
+      req.on('error', reject);
+      req.end();
+    });
+  }
+
+  async function resolveSourceNow({ force = true } = {}) {
+    const cfg = getConfig();
+    if (cfg.source.mode !== 'custom' || !cfg.source.followRedirects) {
+      resolvedCache = null;
+      return null;
+    }
+    const ttlMs = (cfg.source.redirectCacheSeconds ?? 300) * 1000;
+    if (!force && resolvedCache && resolvedCache.entryUrl === cfg.source.url && !resolvedCache.error) {
+      if (ttlMs > 0 && Date.now() - resolvedCache.resolvedAtMs < ttlMs) {
+        return { ...resolvedCache };
+      }
+    }
+    if (inflightResolve) return inflightResolve;
+
+    inflightResolve = (async () => {
+      const entryParsed = parseSourceUrl(cfg.source.url);
+      if (!entryParsed) return null;
+      let current = new URL(entryParsed.url);
+      const chain = [current.href];
+      let error = null;
+
+      try {
+        for (let hop = 0; hop < 5; hop++) {
+          const { statusCode, location } = await probeSingleHop(current, cfg);
+          if ([301, 302, 303, 307, 308].includes(statusCode) && location) {
+            const next = new URL(location, current);
+            if (!['http:', 'https:'].includes(next.protocol)) break;
+            if (chain.includes(next.href)) break;
+            chain.push(next.href);
+            current = next;
+            continue;
+          }
+          break;
+        }
+      } catch (err) {
+        error = err.message || 'Could not resolve source redirect';
+      }
+
+      const finalParsed = parseSourceUrl(current.href) || entryParsed;
+      resolvedCache = {
+        entryUrl: cfg.source.url,
+        resolvedUrl: current.href,
+        origin: finalParsed.origin,
+        basePath: finalParsed.basePath,
+        detectedPortalPath: finalParsed.detectedPortalPath,
+        detectedApiPath: finalParsed.detectedApiPath,
+        redirected: chain.length > 1,
+        redirectChain: chain,
+        resolvedAt: new Date().toISOString(),
+        resolvedAtMs: Date.now(),
+        error,
+      };
+      return { ...resolvedCache };
+    })().finally(() => {
+      inflightResolve = null;
+    });
+
+    return inflightResolve;
+  }
+
+  function proxyUpstream(targetUrl, method, headers, body, cfg, { rawNoBufferOnRedirect = false } = {}) {
     return new Promise((resolve, reject) => {
       const isHttps = targetUrl.protocol === 'https:';
       const transport = isHttps ? httpsRequest : httpRequest;
@@ -201,6 +337,11 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
       }
 
       const upstreamReq = transport(options, upstreamRes => {
+        const statusCode = upstreamRes.statusCode || 0;
+        if (rawNoBufferOnRedirect && [301, 302, 303, 307, 308].includes(statusCode) && upstreamRes.headers.location) {
+          resolve({ upstreamRes, bufferedBody: null, isRedirect: true });
+          return;
+        }
         const chunks = [];
         let size = 0;
         const contentType = String(upstreamRes.headers['content-type'] || '');
@@ -209,7 +350,7 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
           (cfg.forwarder.logBodies && isPreviewableContentType(contentType));
 
         if (!shouldBuffer) {
-          resolve({ upstreamRes, bufferedBody: null });
+          resolve({ upstreamRes, bufferedBody: null, isRedirect: false });
           return;
         }
 
@@ -223,6 +364,7 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
           resolve({
             upstreamRes,
             bufferedBody: size <= MAX_REWRITE_BYTES ? Buffer.concat(chunks) : null,
+            isRedirect: false,
           });
         });
         upstreamRes.on('error', reject);
@@ -239,12 +381,64 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
     });
   }
 
+  async function proxyUpstreamWithRedirects(initialUrl, method, headers, body, cfg, forwarderHost) {
+    let currentUrl = initialUrl;
+    let currentMethod = method;
+    let currentHeaders = { ...headers };
+    let currentBody = body;
+    const hopChain = [currentUrl.href];
+    const follow = Boolean(cfg.source.followRedirects);
+
+    for (let hop = 0; hop <= (follow ? 5 : 0); hop++) {
+      currentHeaders.host = cfg.forwarder.preserveHost ? forwarderHost : currentUrl.host;
+      const result = await proxyUpstream(currentUrl, currentMethod, currentHeaders, currentBody, cfg, {
+        rawNoBufferOnRedirect: follow && hop < 5,
+      });
+
+      if (result.isRedirect && result.upstreamRes.headers.location) {
+        const location = result.upstreamRes.headers.location;
+        const statusCode = result.upstreamRes.statusCode || 302;
+        result.upstreamRes.destroy();
+        const nextUrl = new URL(location, currentUrl);
+        if (!['http:', 'https:'].includes(nextUrl.protocol) || hopChain.includes(nextUrl.href)) {
+          return { ...result, finalUrl: currentUrl, hopChain, finalHeaders: currentHeaders };
+        }
+        hopChain.push(nextUrl.href);
+        currentUrl = nextUrl;
+        if (statusCode === 303 || ((statusCode === 301 || statusCode === 302) && currentMethod === 'POST')) {
+          currentMethod = 'GET';
+          currentBody = Buffer.alloc(0);
+          delete currentHeaders['content-length'];
+          delete currentHeaders['content-type'];
+        }
+        continue;
+      }
+
+      return { ...result, finalUrl: currentUrl, hopChain, finalHeaders: currentHeaders };
+    }
+    throw new Error('Too many upstream redirects.');
+  }
+
   async function handleRequest(req, res) {
     const start = performance.now();
     const cfg = getConfig();
-    const clientIp = normalizeIp(req.socket.remoteAddress);
-    const forwarderHost = req.headers.host || `${actualHost === '0.0.0.0' ? '127.0.0.1' : actualHost}:${actualPort}`;
-    const forwarderOrigin = `http://${forwarderHost}`;
+    const socketIp = normalizeIp(req.socket.remoteAddress);
+    const cfIp = cfg.forwarder.trustProxy ? String(req.headers['cf-connecting-ip'] || '').trim() : '';
+    const forwardedFor = cfg.forwarder.trustProxy ? String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() : '';
+    const clientIp = normalizeIp(cfIp || forwardedFor) || socketIp;
+
+    const forwardedProto = cfg.forwarder.trustProxy
+      ? String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase()
+      : '';
+    const proto = forwardedProto === 'https' ? 'https' : 'http';
+    const forwardedHost = cfg.forwarder.trustProxy
+      ? String(req.headers['x-forwarded-host'] || '').split(',')[0].trim()
+      : '';
+    const forwarderHost = forwardedHost || req.headers.host || `${actualHost === '0.0.0.0' ? '127.0.0.1' : actualHost}:${actualPort}`;
+    const isLoopbackHost = forwarderHost === `127.0.0.1:${actualPort}` || forwarderHost === `localhost:${actualPort}`;
+    const forwarderOrigin = (cfg.forwarder.publicUrl && !isLoopbackHost)
+      ? cfg.forwarder.publicUrl
+      : `${proto}://${forwarderHost}`;
     const incomingUrl = new URL(req.url || '/', forwarderOrigin);
     const incomingMacInfo = extractMacFromRequest(req.headers, incomingUrl.searchParams);
 
@@ -259,6 +453,7 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
       method: req.method || 'GET',
       incomingPath: incomingUrl.pathname + incomingUrl.search,
       upstreamUrl: null,
+      redirectChain: [],
       incomingMac: incomingMacInfo.mac || incomingMacInfo.raw || null,
       incomingMacSource: incomingMacInfo.source,
       forwardedMac: null,
@@ -309,7 +504,7 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
         }
       }
 
-      // 3. Resolve upstream source server
+      // 3. Resolve upstream source server (including DynDNS / rotating redirects)
       const source = resolveEffectiveSource(cfg, getMockStatus());
       if (source.mode === 'mock' && !source.available) {
         stats.errorResponses++;
@@ -320,7 +515,32 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
         return sendLocalJson(res, 503, { error: logEntry.error });
       }
 
-      const targetUrl = new URL(incomingUrl.pathname + incomingUrl.search, source.origin);
+      let activeOrigin = source.origin;
+      let activeBasePath = source.basePath;
+      let usedCachedRedirect = false;
+
+      if (source.mode === 'custom' && cfg.source.followRedirects) {
+        const hadCache = Boolean(resolvedCache && resolvedCache.entryUrl === cfg.source.url && !resolvedCache.error);
+        const resolved = await resolveSourceNow({ force: false });
+        if (resolved && !resolved.error) {
+          activeOrigin = resolved.origin;
+          activeBasePath = resolved.basePath;
+          usedCachedRedirect = hadCache && resolved.redirected;
+          if (resolved.redirected) {
+            logEntry.redirectChain = [...resolved.redirectChain];
+          }
+        }
+      }
+
+      const buildTargetUrl = (origin, basePath) => {
+        let upstreamPath = incomingUrl.pathname;
+        if (basePath && upstreamPath !== basePath && !upstreamPath.startsWith(basePath + '/')) {
+          upstreamPath = basePath + (upstreamPath.startsWith('/') ? upstreamPath : '/' + upstreamPath);
+        }
+        return new URL(upstreamPath + incomingUrl.search, origin);
+      };
+
+      let targetUrl = buildTargetUrl(activeOrigin, activeBasePath);
 
       // 4. Apply MAC forwarding policy
       const { forwardedMac, action } = applyMacPolicy(incomingMacInfo, cfg);
@@ -366,8 +586,6 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
             urlEncode: false,
           }));
         }
-      } else if (cfg.mac.mode === 'passthrough' && incomingMacInfo.source === 'none') {
-        // Leave cookie/query untouched
       }
 
       if (cfg.mac.addDiagnosticHeader) {
@@ -381,11 +599,40 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
         outHeaders['content-length'] = String(reqBody.length);
       }
 
-      logEntry.upstreamUrl = targetUrl.href;
-      logEntry.forwardedHeaders = { ...outHeaders };
+      // 5. Execute upstream request (with automatic re-resolution if a DynDNS target rotated)
+      let proxyResult;
+      try {
+        proxyResult = await proxyUpstreamWithRedirects(targetUrl, req.method || 'GET', outHeaders, reqBody, cfg, forwarderHost);
+      } catch (firstError) {
+        if (source.mode === 'custom' && cfg.source.followRedirects && usedCachedRedirect) {
+          const refreshed = await resolveSourceNow({ force: true });
+          if (refreshed && !refreshed.error && refreshed.origin !== activeOrigin) {
+            activeOrigin = refreshed.origin;
+            activeBasePath = refreshed.basePath;
+            targetUrl = buildTargetUrl(activeOrigin, activeBasePath);
+            if (forwardedMac && cfg.mac.sendInQuery) {
+              targetUrl.searchParams.set('mac', formatMacValue(forwardedMac, {
+                uppercase: cfg.mac.uppercase,
+                urlEncode: false,
+              }));
+            }
+            logEntry.redirectChain = [...refreshed.redirectChain];
+            proxyResult = await proxyUpstreamWithRedirects(targetUrl, req.method || 'GET', outHeaders, reqBody, cfg, forwarderHost);
+          } else {
+            throw firstError;
+          }
+        } else {
+          throw firstError;
+        }
+      }
 
-      // 5. Execute upstream request
-      const { upstreamRes, bufferedBody } = await proxyUpstream(targetUrl, req.method || 'GET', outHeaders, reqBody, cfg);
+      const { upstreamRes, bufferedBody, finalUrl, hopChain, finalHeaders } = proxyResult;
+      logEntry.upstreamUrl = finalUrl.href;
+      logEntry.forwardedHeaders = { ...finalHeaders };
+      if (hopChain.length > 1) {
+        logEntry.redirectChain = [...new Set([...logEntry.redirectChain, ...hopChain])];
+      }
+
       const statusCode = upstreamRes.statusCode || 502;
       logEntry.status = statusCode;
       if (statusCode >= 400) stats.errorResponses++;
@@ -398,10 +645,15 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
         if (value !== undefined) responseHeaders[lower] = value;
       }
 
-      // Rewrite Location header if pointing back to source origin
+      const originsToRewrite = new Set([source.origin, activeOrigin, finalUrl.origin].filter(Boolean));
+
+      // Rewrite Location header if pointing back to any upstream origin
       if (cfg.forwarder.rewriteUrls && typeof responseHeaders.location === 'string') {
-        if (responseHeaders.location.startsWith(source.origin)) {
-          responseHeaders.location = forwarderOrigin + responseHeaders.location.slice(source.origin.length);
+        for (const upstreamOrigin of originsToRewrite) {
+          if (responseHeaders.location.startsWith(upstreamOrigin)) {
+            responseHeaders.location = forwarderOrigin + responseHeaders.location.slice(upstreamOrigin.length);
+            break;
+          }
         }
       }
 
@@ -409,12 +661,14 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
         let finalBuffer = bufferedBody;
         const contentType = String(responseHeaders['content-type'] || '');
         if (cfg.forwarder.rewriteUrls && isRewritableContentType(contentType)) {
-          const text = bufferedBody.toString('utf8');
-          const escapedSource = source.origin.replaceAll('/', '\\/');
+          let rewritten = bufferedBody.toString('utf8');
           const escapedForwarder = forwarderOrigin.replaceAll('/', '\\/');
-          const rewritten = text
-            .replaceAll(source.origin, forwarderOrigin)
-            .replaceAll(escapedSource, escapedForwarder);
+          for (const upstreamOrigin of originsToRewrite) {
+            const escapedUpstream = upstreamOrigin.replaceAll('/', '\\/');
+            rewritten = rewritten
+              .replaceAll(upstreamOrigin, forwarderOrigin)
+              .replaceAll(escapedUpstream, escapedForwarder);
+          }
           finalBuffer = Buffer.from(rewritten, 'utf8');
         }
         responseHeaders['content-length'] = String(finalBuffer.length);
@@ -523,7 +777,7 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
       bindHost: actualHost,
       port: actualPort,
       localOrigin: running ? `http://${localHost}:${actualPort}` : null,
-      listenUrls: running ? buildListenUrls(actualHost, actualPort, cfg.source.portalPath) : [],
+      listenUrls: running ? buildListenUrls(actualHost, actualPort, cfg.source.portalPath, cfg.forwarder.publicUrl) : [],
       stats: {
         ...stats,
         uniqueIncomingMacs: Array.from(uniqueMacs),
@@ -539,5 +793,8 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
     getLogs: () => logs.slice(),
     clearLogs,
     resetStats,
+    resolveSourceNow,
+    getResolvedSource,
+    clearResolvedCache,
   };
 }
