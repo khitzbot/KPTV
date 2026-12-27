@@ -108,6 +108,7 @@ export async function startManager({
       config,
       interfaces: listNetworkInterfaces(),
       effectiveSource: resolveEffectiveSource(config, mockStatus),
+      resolvedSource: forwarder.getResolvedSource(),
       mock: mockStatus,
       forwarder: forwarderStatus,
       recentLogs: forwarder.getLogs().slice(0, 50),
@@ -118,6 +119,14 @@ export async function startManager({
     const prev = config;
     config = nextConfig;
     await saveConfig(config, configPath);
+
+    if (
+      prev.source.mode !== config.source.mode ||
+      prev.source.url !== config.source.url ||
+      prev.source.followRedirects !== config.source.followRedirects
+    ) {
+      forwarder.clearResolvedCache();
+    }
 
     // Reconcile mock source lifecycle
     const mockBindingChanged =
@@ -364,12 +373,34 @@ export async function startManager({
           return sendJson(res, state);
         }
 
+        if (req.method === 'POST' && path === '/api/source/resolve') {
+          const body = await readJsonBody(req);
+          const resolved = await forwarder.resolveSourceNow({ force: true });
+          if (body.applyPaths && resolved && !resolved.error) {
+            let changed = false;
+            if (resolved.detectedPortalPath) {
+              config.source.portalPath = resolved.detectedPortalPath;
+              changed = true;
+            }
+            if (resolved.detectedApiPath) {
+              config.source.apiPath = resolved.detectedApiPath;
+              changed = true;
+            }
+            if (changed) await saveConfig(config, configPath);
+          }
+          const state = buildState();
+          broadcast('state', state);
+          return sendJson(res, { resolved, state });
+        }
+
         if (req.method === 'POST' && path === '/api/test/connection') {
           const result = await testConnectivity({
             cfg: config,
             forwarderStatus: forwarder.status(),
             mockStatus: mock.status(),
+            resolveSourceNow: opts => forwarder.resolveSourceNow(opts),
           });
+          broadcast('state', buildState());
           return sendJson(res, result);
         }
 

@@ -111,12 +111,25 @@ function buildClientTestRequest(baseOrigin, pathAndQuery, { clientMac, delivery 
   return { url: target.href, headers, sentMac: normalized };
 }
 
-export async function testConnectivity({ cfg, forwarderStatus, mockStatus }) {
+export async function testConnectivity({ cfg, forwarderStatus, mockStatus, resolveSourceNow = null }) {
   const source = resolveEffectiveSource(cfg, mockStatus);
-  const apiPath = cfg.source.apiPath || '/stalker_portal/server/load.php';
+  let resolved = null;
+  let probeOrigin = source.origin;
+  let apiPath = cfg.source.apiPath || '/stalker_portal/server/load.php';
+
+  if (source.mode === 'custom' && cfg.source.followRedirects && typeof resolveSourceNow === 'function') {
+    resolved = await resolveSourceNow({ force: true });
+    if (resolved && !resolved.error) {
+      probeOrigin = resolved.origin;
+      if (resolved.redirected && resolved.detectedApiPath && !cfg.source.apiPath) {
+        apiPath = resolved.detectedApiPath;
+      }
+    }
+  }
+
   const probeQuery = `${apiPath}?type=stb&action=handshake&JsHttpRequest=1-xml`;
 
-  const directReq = buildClientTestRequest(source.origin, probeQuery, {
+  const directReq = buildClientTestRequest(probeOrigin, probeQuery, {
     clientMac: cfg.mac.activeMac,
     delivery: 'cookie',
     urlEncode: cfg.mac.urlEncodeCookie,
@@ -124,7 +137,10 @@ export async function testConnectivity({ cfg, forwarderStatus, mockStatus }) {
   });
 
   const direct = await sendRawRequest(directReq.url, {
-    headers: directReq.headers,
+    headers: {
+      ...(cfg.source.userAgent ? { 'user-agent': cfg.source.userAgent } : {}),
+      ...directReq.headers,
+    },
     timeoutMs: cfg.source.timeoutMs,
     rejectUnauthorized: cfg.source.rejectUnauthorized,
   });
@@ -146,6 +162,7 @@ export async function testConnectivity({ cfg, forwarderStatus, mockStatus }) {
   return {
     checkedAt: new Date().toISOString(),
     source,
+    resolved,
     direct,
     viaForwarder,
   };

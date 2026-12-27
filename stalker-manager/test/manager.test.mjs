@@ -9,6 +9,7 @@ import {
   extractMacFromRequest,
   formatMacValue,
   normalizeMac,
+  parseSourceUrl,
   setCookieMac,
 } from '../config.mjs';
 import { startManager } from '../server.mjs';
@@ -287,3 +288,223 @@ test('Management API supports MAC profile CRUD, presets, connection probe, and U
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('Source server URL accepts full domain URLs, HTTPS/HTTP without ports, bare hostnames, and portal paths', async () => {
+  const httpsDomain = parseSourceUrl('https://portal.example.com');
+  assert.equal(httpsDomain.url, 'https://portal.example.com');
+  assert.equal(httpsDomain.origin, 'https://portal.example.com');
+  assert.equal(httpsDomain.basePath, '');
+
+  const bareWithC = parseSourceUrl('tv.myserver.com/c/');
+  assert.equal(bareWithC.url, 'http://tv.myserver.com/c/');
+  assert.equal(bareWithC.origin, 'http://tv.myserver.com');
+  assert.equal(bareWithC.detectedPortalPath, '/c/');
+  assert.equal(bareWithC.detectedApiPath, '/portal.php');
+
+  const ministraFull = parseSourceUrl('https://tv.myserver.com/stalker_portal/c/');
+  assert.equal(ministraFull.origin, 'https://tv.myserver.com');
+  assert.equal(ministraFull.detectedPortalPath, '/stalker_portal/c/');
+  assert.equal(ministraFull.detectedApiPath, '/stalker_portal/server/load.php');
+
+  const customMount = parseSourceUrl('https://tv.myserver.com/myiptv/c/');
+  assert.equal(customMount.origin, 'https://tv.myserver.com');
+  assert.equal(customMount.basePath, '/myiptv');
+  assert.equal(customMount.detectedPortalPath, '/myiptv/c/');
+  assert.equal(customMount.detectedApiPath, '/myiptv/server/load.php');
+
+  const directPhp = parseSourceUrl('https://tv.myserver.com/custom/portal.php');
+  assert.equal(directPhp.detectedApiPath, '/custom/portal.php');
+  assert.equal(directPhp.basePath, '/custom');
+
+  // Verify saving a domain URL without protocol via PUT /api/config works cleanly
+  const dir = await mkdtemp(join(tmpdir(), 'kptv-url-'));
+  const configPath = join(dir, 'manager-config.json');
+  const mgr = await startManager({
+    port: 0,
+    configPath,
+    allowZeroPorts: true,
+    initialConfig: {
+      mockSource: { enabled: false, host: '127.0.0.1', port: 0 },
+      forwarder: { enabled: false, bindHost: '127.0.0.1', port: 0 },
+    },
+  });
+  try {
+    const res = await fetch(mgr.url + '/api/config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source: {
+          mode: 'custom',
+          url: 'https://portal.example.com/stalker_portal/c/',
+        },
+      }),
+    });
+    assert.equal(res.status, 200);
+    const updated = await res.json();
+    assert.equal(updated.config.source.url, 'https://portal.example.com/stalker_portal/c/');
+    assert.equal(updated.effectiveSource.origin, 'https://portal.example.com');
+  } finally {
+    await mgr.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('DynDNS redirector URL resolves target host, rewrites stream URLs, and auto-recovers when target host rotates', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kptv-dyn-'));
+  const configPath = join(dir, 'manager-config.json');
+
+  // Helper to create a lightweight Stalker target backend that identifies itself by label
+  const makeTarget = async label => {
+    const srv = createServer((req, res) => {
+      const host = req.headers.host;
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+        js: {
+          backend: label,
+          path: req.url,
+          cookie: req.headers.cookie || null,
+          cmd: `ffmpeg http://${host}/live/${label}.m3u8`,
+        },
+      }));
+    });
+    srv.listen(0, '127.0.0.1');
+    await once(srv, 'listening');
+    return { server: srv, port: srv.address().port };
+  };
+
+  const target1 = await makeTarget('host-A');
+  const target2 = await makeTarget('host-B');
+  let activeRedirectLocation = `http://127.0.0.1:${target1.port}/stalker_portal/c/`;
+
+  // Mock DynDNS redirector server (always configured as the single stable entry URL)
+  const redirector = createServer((req, res) => {
+    res.writeHead(302, { Location: activeRedirectLocation }).end();
+  });
+  redirector.listen(0, '127.0.0.1');
+  await once(redirector, 'listening');
+  const redirectorPort = redirector.address().port;
+
+  const mgr = await startManager({
+    port: 0,
+    configPath,
+    allowZeroPorts: true,
+    initialConfig: {
+      source: {
+        mode: 'custom',
+        url: `http://127.0.0.1:${redirectorPort}`,
+        followRedirects: true,
+        redirectCacheSeconds: 300,
+      },
+      mockSource: { enabled: false, host: '127.0.0.1', port: 0 },
+      forwarder: { enabled: true, bindHost: '127.0.0.1', port: 0, rewriteUrls: true },
+      mac: { mode: 'override', activeMac: '00:1A:79:00:00:01', urlEncodeCookie: true },
+    },
+  });
+
+  try {
+    const fwdOrigin = mgr.getState().forwarder.localOrigin;
+
+    // 1. Resolve via API and apply detected Stalker paths from the redirect target
+    const resolveRes = await fetch(mgr.url + '/api/source/resolve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ applyPaths: true }),
+    });
+    assert.equal(resolveRes.status, 200);
+    const { resolved, state: resolvedState } = await resolveRes.json();
+    assert.equal(resolved.redirected, true);
+    assert.equal(resolved.origin, `http://127.0.0.1:${target1.port}`);
+    assert.equal(resolvedState.config.source.portalPath, '/stalker_portal/c/');
+    assert.equal(resolvedState.config.source.apiPath, '/stalker_portal/server/load.php');
+
+    // 2. Forwarded Stalker API call hits target1 and rewrites cmd back to forwarder origin
+    const r1 = await fetch(`${fwdOrigin}/stalker_portal/server/load.php?type=stb&action=handshake`);
+    assert.equal(r1.status, 200);
+    const j1 = await r1.json();
+    assert.equal(j1.js.backend, 'host-A');
+    assert.ok(j1.js.cookie.includes('mac=00%3A1A%3A79%3A00%3A00%3A01'));
+    assert.equal(j1.js.cmd, `ffmpeg ${fwdOrigin}/live/host-A.m3u8`);
+
+    // 3. Simulate DynDNS host rotation: target1 goes offline and redirector points to target2
+    target1.server.close();
+    target1.server.closeAllConnections();
+    activeRedirectLocation = `http://127.0.0.1:${target2.port}/stalker_portal/c/`;
+
+    // Without touching any config, the forwarder auto-re-resolves the redirector and reaches host-B!
+    const r2 = await fetch(`${fwdOrigin}/stalker_portal/server/load.php?type=stb&action=get_profile`);
+    assert.equal(r2.status, 200);
+    const j2 = await r2.json();
+    assert.equal(j2.js.backend, 'host-B');
+    assert.equal(j2.js.cmd, `ffmpeg ${fwdOrigin}/live/host-B.m3u8`);
+  } finally {
+    await mgr.close();
+    redirector.close();
+    redirector.closeAllConnections();
+    target1.server.close();
+    target1.server.closeAllConnections();
+    target2.server.close();
+    target2.server.closeAllConnections();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('Forwarder publicUrl and reverse-proxy headers rewrite external URLs while keeping loopback working', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kptv-pub-'));
+  const configPath = join(dir, 'manager-config.json');
+  const mgr = await startManager({
+    port: 0,
+    configPath,
+    allowZeroPorts: true,
+    initialConfig: {
+      mockSource: { enabled: true, host: '127.0.0.1', port: 0, enforceMacRegistry: false },
+      forwarder: {
+        enabled: true,
+        bindHost: '127.0.0.1',
+        port: 0,
+        publicUrl: 'https://mybox.dynu.example',
+        trustProxy: true,
+        rewriteUrls: true,
+      },
+    },
+  });
+
+  try {
+    const st = mgr.getState();
+    assert.equal(st.forwarder.listenUrls[0].isPublic, true);
+    assert.equal(st.forwarder.listenUrls[0].portalUrl, 'https://mybox.dynu.example/stalker_portal/c/');
+
+    // External request (via Cloudflare Tunnel / reverse proxy) gets rewritten to publicUrl
+    const extRes = await fetch(`${st.forwarder.localOrigin}/stalker_portal/server/load.php?type=itv&action=create_link`, {
+      headers: {
+        'x-forwarded-host': 'mybox.dynu.example',
+        'x-forwarded-proto': 'https',
+        'cf-connecting-ip': '198.51.100.42',
+        'x-forwarded-for': '203.0.113.10',
+        'cdn-loop': 'cloudflare',
+        'cf-ray': '1234567890-YYZ',
+      },
+    });
+    assert.equal(extRes.status, 200);
+    const extJson = await extRes.json();
+    assert.ok(extJson.js.cmd.startsWith('ffmpeg https://mybox.dynu.example/stream/'));
+
+    // Direct local 127.0.0.1 request still rewrites to localOrigin for local testing
+    const localRes = await fetch(`${st.forwarder.localOrigin}/stalker_portal/server/load.php?type=itv&action=create_link`);
+    const localJson = await localRes.json();
+    assert.ok(localJson.js.cmd.startsWith(`ffmpeg ${st.forwarder.localOrigin}/stream/`));
+
+    // Verify Live Traffic recorded CF-Connecting-IP and stripped cdn-loop/cf-ray before forwarding upstream
+    const logsRes = await fetch(mgr.url + '/api/logs');
+    const { logs } = await logsRes.json();
+    const cfLog = logs.find(l => l.clientIp === '198.51.100.42');
+    assert.ok(cfLog, 'Expected CF-Connecting-IP to be captured as clientIp');
+    assert.equal(cfLog.forwardedHeaders['cdn-loop'], undefined);
+    assert.equal(cfLog.forwardedHeaders['cf-ray'], undefined);
+    assert.equal(cfLog.forwardedHeaders['cf-connecting-ip'], undefined);
+  } finally {
+    await mgr.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+
+

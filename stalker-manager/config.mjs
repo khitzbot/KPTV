@@ -137,7 +137,8 @@ export function createDefaultConfig() {
       portalPath: '/stalker_portal/c/',
       apiPath: '/stalker_portal/server/load.php',
       timeoutMs: 10000,
-      followRedirects: false,
+      followRedirects: true,
+      redirectCacheSeconds: 300,
       rejectUnauthorized: true,
       userAgent: 'Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG200 stbapp ver: 2 rev: 250 Safari/533.3',
       extraHeaders: {},
@@ -155,6 +156,8 @@ export function createDefaultConfig() {
       enabled: true,
       bindHost: '127.0.0.1',
       port: 8796,
+      publicUrl: '',
+      trustProxy: true,
       rewriteUrls: true,
       preserveHost: false,
       allowedClientIps: [],
@@ -213,18 +216,72 @@ function validPath(value, fallback) {
   return trimmed;
 }
 
-function validOriginUrl(value, fallback) {
-  if (typeof value !== 'string' || !value.trim()) return fallback;
+export function parseSourceUrl(input) {
+  if (typeof input !== 'string') return null;
+  let trimmed = input.trim();
+  if (!trimmed) return null;
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
+    trimmed = 'http://' + trimmed;
+  }
   let u;
   try {
-    u = new URL(value.trim());
+    u = new URL(trimmed);
   } catch {
-    throw new TypeError('Source server URL must be a valid http:// or https:// URL.');
+    return null;
   }
-  if (!['http:', 'https:'].includes(u.protocol)) {
-    throw new TypeError('Source server URL must start with http:// or https://.');
+  if (!['http:', 'https:'].includes(u.protocol) || !u.hostname) {
+    return null;
   }
-  return u.href.replace(/\/+$/, '');
+
+  const rawPath = u.pathname.replace(/\/+$/, '');
+  let basePath = '';
+  let detectedPortalPath = null;
+  let detectedApiPath = null;
+
+  if (rawPath === '/stalker_portal/c' || rawPath === '/stalker_portal') {
+    detectedPortalPath = '/stalker_portal/c/';
+    detectedApiPath = '/stalker_portal/server/load.php';
+  } else if (rawPath === '/c') {
+    detectedPortalPath = '/c/';
+    detectedApiPath = '/portal.php';
+  } else if (/\.php$/i.test(rawPath)) {
+    detectedApiPath = rawPath;
+    if (rawPath.startsWith('/stalker_portal/')) {
+      detectedPortalPath = '/stalker_portal/c/';
+    } else {
+      const parent = rawPath.replace(/\/[^/]+$/, '');
+      const cleanParent = parent.replace(/\/server$/i, '');
+      basePath = cleanParent;
+      detectedPortalPath = (cleanParent || '') + '/c/';
+    }
+  } else if (/\/c$/i.test(rawPath)) {
+    const prefix = rawPath.slice(0, -2);
+    basePath = prefix;
+    detectedPortalPath = prefix + '/c/';
+    detectedApiPath = prefix + '/server/load.php';
+  } else if (rawPath) {
+    basePath = rawPath;
+    detectedPortalPath = rawPath + '/c/';
+    detectedApiPath = rawPath + '/server/load.php';
+  }
+
+  const normalizedUrl = rawPath ? `${u.origin}${u.pathname}` : u.origin;
+  return {
+    url: normalizedUrl,
+    origin: u.origin,
+    basePath,
+    detectedPortalPath,
+    detectedApiPath,
+  };
+}
+
+function validOriginUrl(value, fallback) {
+  if (typeof value !== 'string' || !value.trim()) return fallback;
+  const parsed = parseSourceUrl(value);
+  if (!parsed) {
+    throw new TypeError('Source server URL must be a valid domain or IP URL (e.g. https://portal.example.com/c/ or http://192.168.1.50:88).');
+  }
+  return parsed.url;
 }
 
 function validBindHost(value, fallback) {
@@ -315,6 +372,13 @@ export function validateConfig(raw, current = createDefaultConfig(), { allowZero
       base.source.timeoutMs = Math.round(t);
     }
     if (s.followRedirects !== undefined) base.source.followRedirects = Boolean(s.followRedirects);
+    if (s.redirectCacheSeconds !== undefined) {
+      const ttl = Number(s.redirectCacheSeconds);
+      if (!Number.isFinite(ttl) || ttl < 0 || ttl > 86400) {
+        throw new RangeError('Redirect cache TTL must be between 0 and 86400 seconds.');
+      }
+      base.source.redirectCacheSeconds = Math.round(ttl);
+    }
     if (s.rejectUnauthorized !== undefined) base.source.rejectUnauthorized = Boolean(s.rejectUnauthorized);
     if (s.userAgent !== undefined) base.source.userAgent = String(s.userAgent ?? '').replace(/[\r\n]/g, '').slice(0, 300);
     if (s.extraHeaders !== undefined) base.source.extraHeaders = sanitizeHeaders(s.extraHeaders);
@@ -336,6 +400,17 @@ export function validateConfig(raw, current = createDefaultConfig(), { allowZero
     if (f.enabled !== undefined) base.forwarder.enabled = Boolean(f.enabled);
     if (f.bindHost !== undefined) base.forwarder.bindHost = validBindHost(f.bindHost, base.forwarder.bindHost);
     if (f.port !== undefined) base.forwarder.port = validPort(f.port, base.forwarder.port, allowZeroPorts);
+    if (f.publicUrl !== undefined) {
+      const trimmed = String(f.publicUrl ?? '').trim();
+      if (!trimmed) {
+        base.forwarder.publicUrl = '';
+      } else {
+        const parsed = parseSourceUrl(trimmed);
+        if (!parsed) throw new TypeError('Public forwarding URL must be a valid domain or IP URL (e.g. http://mybox.dynu.net:8796 or https://mybox.dynu.net).');
+        base.forwarder.publicUrl = parsed.origin;
+      }
+    }
+    if (f.trustProxy !== undefined) base.forwarder.trustProxy = Boolean(f.trustProxy);
     if (f.rewriteUrls !== undefined) base.forwarder.rewriteUrls = Boolean(f.rewriteUrls);
     if (f.preserveHost !== undefined) base.forwarder.preserveHost = Boolean(f.preserveHost);
     if (f.allowedClientIps !== undefined) base.forwarder.allowedClientIps = sanitizeIpList(f.allowedClientIps);

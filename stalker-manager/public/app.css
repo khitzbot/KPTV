@@ -626,11 +626,15 @@ input:focus, select:focus, textarea:focus {
 
 .chip-btn:hover { background: var(--surface-3); color: var(--text); }
 
-.mini-stats {
+.mini-stats, .url-hint {
   font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+  line-height: 1.45;
 }
+
+.url-hint { margin-top: 6px; }
+.url-hint code { color: var(--peach); }
 
 .wire-preview pre {
   margin: 0;
