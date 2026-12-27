@@ -1,0 +1,21 @@
+{
+  "name": "relay-tv",
+  "version": "1.0.0",
+  "description": "Local browser TV viewer and optional single-device HLS playlist gateway",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:browser": "playwright test"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "6.0.0",
+    "hls.js": "1.7.5",
+    "ipaddr.js": "2.5.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

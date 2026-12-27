@@ -1,0 +1,36 @@
+@font-face{font-family:Manrope;src:url(/font.woff2) format('woff2');font-weight:200 800}
+*{box-sizing:border-box}
+body,html,#menu,#shadow,#landscape,#video{margin:0;position:absolute;top:0;left:0;width:100%;height:100%;overflow:hidden}
+body{font:22px Manrope,Arial,sans-serif;color:#fff;background:transparent}
+#menu{background:#0d0f16}
+#landscape{background-size:cover;background-position:center 35%;opacity:.95}
+#shadow{background:rgba(8,10,18,.32);background:-webkit-linear-gradient(bottom,#0d0e14 7%,rgba(12,13,20,.84) 35%,transparent 77%),-webkit-linear-gradient(left,rgba(8,9,16,.69),transparent 82%);background:linear-gradient(to top,#0d0e14 7%,rgba(12,13,20,.84) 35%,transparent 77%),linear-gradient(to right,rgba(8,9,16,.69),transparent 82%)}
+#canvas{width:1280px;height:720px;position:absolute;left:50%;top:50%;margin:-360px 0 0 -640px;-webkit-transform-origin:center;transform-origin:center}
+#brand,#source,#eyebrow,#name,#description,#cards,#help,#problem{position:absolute;left:75px}
+#brand{top:48px;font-weight:800;font-size:36px;letter-spacing:-2px}
+#brand img{vertical-align:-9px;width:48px;height:48px;margin-right:10px}
+#source{top:63px;left:auto;right:75px;font-size:17px;font-weight:bold;letter-spacing:3px;text-shadow:0 1px 8px #222}
+#eyebrow{top:198px;font-size:18px;font-weight:bold;color:#ffb497;letter-spacing:3px}
+h1{top:220px;font-size:70px;line-height:1.45;letter-spacing:-3px;font-weight:800;margin:0}
+#description{top:323px;color:#e0e2ea;font-size:22px}
+#cards{top:399px;width:1130px;white-space:nowrap}
+#card2{margin-right:0}
+.card{position:relative;cursor:pointer;display:inline-block;width:360px;height:189px;border-radius:15px;margin-right:24px;overflow:hidden;border:3px solid transparent;background:#171923;padding:0;color:white;font-family:inherit;text-align:left}
+.card img,.fade{position:absolute;width:100%;height:100%;left:0;top:0}
+.card img{opacity:.77}
+.fade{background:-webkit-linear-gradient(bottom,rgba(8,9,15,.88),transparent 72%);background:linear-gradient(to top,rgba(8,9,15,.88),transparent 72%)}
+.caption{position:absolute;left:21px;bottom:16px;font-weight:bold;font-size:23px}
+.number{font-size:17px;margin-right:12px;font-weight:600;color:#ddd}
+.card.active,.card:focus{border-color:#ffa582;box-shadow:0 0 0 4px rgba(8,9,14,.8);outline:none}
+.card.active img{opacity:1}
+.card.active .number{color:#ffae8f}
+#help,#problem{top:625px;color:#cbccd6;font-size:19px}
+#help b{font-size:17px;border:1px solid #50515d;background:#252631;padding:4px 9px;border-radius:6px;color:#fff;margin-right:5px}
+#problem{top:363px;color:#ffbdab;font-size:18px}
+#video,#tuned,#exit,.watching #menu{display:none}
+.browser #video{display:block;background:#000}
+#tuned,#exit{left:5%;bottom:7%;position:absolute;border:0;border-radius:10px;background:rgba(10,11,16,.87);padding:.65em 1em;font-size:22px;color:#fff;font-weight:bold}
+.browser #exit{cursor:pointer;left:auto;right:5%;display:block;font:inherit;opacity:0}
+.browser #exit:hover,.browser #exit:focus,.browser.awake #exit{opacity:1}
+.watching.awake #tuned{display:block}
+@media(max-width:700px){#exit,#tuned{font-size:14px}.browser #exit{font-size:14px}}

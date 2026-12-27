@@ -1,0 +1,874 @@
+{
+  "completed": "2026-12-27T04:19:41.089Z",
+  "total": 27,
+  "passed": 27,
+  "responseBodyBytes": 8740816,
+  "responseWireBytes": 8746115,
+  "scope": "Fixed synthetic TV samples only. Request fingerprints cover method, exact target, sample headers and original payload. Response comparison includes the entire HTTP/1.1 message.",
+  "cases": [
+    {
+      "id": "channels",
+      "label": "Channel list",
+      "method": "GET",
+      "path": "/sample/channels",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 342,
+      "responseWireBytes": 549,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "ae1100c9f780f7306a7ab1f9a9172cf76ae9fe90a2a850254cbd8a53273c9c1c",
+        "forwarder": "ae1100c9f780f7306a7ab1f9a9172cf76ae9fe90a2a850254cbd8a53273c9c1c",
+        "mock": "ae1100c9f780f7306a7ab1f9a9172cf76ae9fe90a2a850254cbd8a53273c9c1c"
+      },
+      "replyDigest": {
+        "mock": "07feab9b7aa86c5ff3a39056f7a0cbfdbb2181a6a19c1c2fcba5c34d55cc854b",
+        "forwarder": "07feab9b7aa86c5ff3a39056f7a0cbfdbb2181a6a19c1c2fcba5c34d55cc854b"
+      },
+      "httpResponseDigest": {
+        "direct": "b95b30161fe0264082462967b1f697ddff9151e0bec2b6b45478eb46616ffb6c",
+        "forwarded": "b95b30161fe0264082462967b1f697ddff9151e0bec2b6b45478eb46616ffb6c"
+      }
+    },
+    {
+      "id": "guide",
+      "label": "Program guide",
+      "method": "GET",
+      "path": "/sample/guide?channel=ridge&day=1&tag=HD%20TV&tag=Nature",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 222,
+      "responseWireBytes": 429,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "83c092d84fe6b8c7f87578ec81436b81deed045dad0a65c8811a2efeb025bcfc",
+        "forwarder": "83c092d84fe6b8c7f87578ec81436b81deed045dad0a65c8811a2efeb025bcfc",
+        "mock": "83c092d84fe6b8c7f87578ec81436b81deed045dad0a65c8811a2efeb025bcfc"
+      },
+      "replyDigest": {
+        "mock": "fb3baa0ed1532d784045a2c9fa3bfb81ae57d0d9ddc7b9290a58caef086a0a6e",
+        "forwarder": "fb3baa0ed1532d784045a2c9fa3bfb81ae57d0d9ddc7b9290a58caef086a0a6e"
+      },
+      "httpResponseDigest": {
+        "direct": "2e87c3abf74ec284d5fb49ad69455148d1470edfb31f77d3027204e9e4381438",
+        "forwarded": "2e87c3abf74ec284d5fb49ad69455148d1470edfb31f77d3027204e9e4381438"
+      }
+    },
+    {
+      "id": "search",
+      "label": "Program search",
+      "method": "POST",
+      "path": "/sample/search",
+      "status": 200,
+      "requestBodyBytes": 49,
+      "responseBodyBytes": 72,
+      "responseWireBytes": 278,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "3df8755e799bc6dcf891de7cd70ea35fb8f197f7a7a4d6165434d610937c9890",
+        "forwarder": "3df8755e799bc6dcf891de7cd70ea35fb8f197f7a7a4d6165434d610937c9890",
+        "mock": "3df8755e799bc6dcf891de7cd70ea35fb8f197f7a7a4d6165434d610937c9890"
+      },
+      "replyDigest": {
+        "mock": "597c6a42f0f818874441a1b823850564c59d425506bc0cd493a6d896fa5d12a0",
+        "forwarder": "597c6a42f0f818874441a1b823850564c59d425506bc0cd493a6d896fa5d12a0"
+      },
+      "httpResponseDigest": {
+        "direct": "43b6435d9d54e08049cb05699d18535914013d88eecdaac79d17e0f506e900d7",
+        "forwarded": "43b6435d9d54e08049cb05699d18535914013d88eecdaac79d17e0f506e900d7"
+      }
+    },
+    {
+      "id": "missing",
+      "label": "Unavailable channel",
+      "method": "GET",
+      "path": "/sample/unavailable",
+      "status": 404,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 32,
+      "responseWireBytes": 245,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "df85b9908f0422c3fbff8b037f2f014dcda871271913cab87d2e965b72288b1e",
+        "forwarder": "df85b9908f0422c3fbff8b037f2f014dcda871271913cab87d2e965b72288b1e",
+        "mock": "df85b9908f0422c3fbff8b037f2f014dcda871271913cab87d2e965b72288b1e"
+      },
+      "replyDigest": {
+        "mock": "55814f79e789b6d6d3ee4a9fc7e388b337cd23dde13fe147b8c5e05af3c0931c",
+        "forwarder": "55814f79e789b6d6d3ee4a9fc7e388b337cd23dde13fe147b8c5e05af3c0931c"
+      },
+      "httpResponseDigest": {
+        "direct": "d9ef361bd511895e8cbc054928ead30bf7ae967fbe3b761e3a5cdcafc3e40849",
+        "forwarded": "d9ef361bd511895e8cbc054928ead30bf7ae967fbe3b761e3a5cdcafc3e40849"
+      }
+    },
+    {
+      "id": "empty",
+      "label": "No content",
+      "method": "GET",
+      "path": "/sample/empty",
+      "status": 204,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 0,
+      "responseWireBytes": 213,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "74589a09a0bfb34f2acfad11560021e940408dc67c176b11510f2af5a9b24aaa",
+        "forwarder": "74589a09a0bfb34f2acfad11560021e940408dc67c176b11510f2af5a9b24aaa",
+        "mock": "74589a09a0bfb34f2acfad11560021e940408dc67c176b11510f2af5a9b24aaa"
+      },
+      "replyDigest": {
+        "mock": "c9603cd38b267307d216810e74feb25579a4620a140bcc098b87045aa60f48bb",
+        "forwarder": "c9603cd38b267307d216810e74feb25579a4620a140bcc098b87045aa60f48bb"
+      },
+      "httpResponseDigest": {
+        "direct": "a2fc77318ff32c64f1ab16cb43c4d73d76bd1829422462bca1a7b86bb50f17a5",
+        "forwarded": "a2fc77318ff32c64f1ab16cb43c4d73d76bd1829422462bca1a7b86bb50f17a5"
+      }
+    },
+    {
+      "id": "next",
+      "label": "Redirect to channels",
+      "method": "GET",
+      "path": "/sample/next",
+      "status": 302,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 0,
+      "responseWireBytes": 236,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "e61e874fc665fe1565d31f25e256bf79e3d5a312b79555a1cb9b56000edaa93b",
+        "forwarder": "e61e874fc665fe1565d31f25e256bf79e3d5a312b79555a1cb9b56000edaa93b",
+        "mock": "e61e874fc665fe1565d31f25e256bf79e3d5a312b79555a1cb9b56000edaa93b"
+      },
+      "replyDigest": {
+        "mock": "c9fbde350dcbbec663c10576da816babd12bd61c75f6a0e47955ed0e63308d79",
+        "forwarder": "c9fbde350dcbbec663c10576da816babd12bd61c75f6a0e47955ed0e63308d79"
+      },
+      "httpResponseDigest": {
+        "direct": "ea518d2bc3cd40b6a267fe2ebc7cb4e637999fd7fa84031748bbdf4272d14e6e",
+        "forwarded": "ea518d2bc3cd40b6a267fe2ebc7cb4e637999fd7fa84031748bbdf4272d14e6e"
+      }
+    },
+    {
+      "id": "ridge-playlist",
+      "label": "Alpine Dusk · HLS playlist",
+      "method": "GET",
+      "path": "/sample/ridge/index.m3u8",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 281,
+      "responseWireBytes": 486,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "b8cdf0513f5633a5582581928aabb0a8cee84094c29d99dcd4d9f9a8f845c123",
+        "forwarder": "b8cdf0513f5633a5582581928aabb0a8cee84094c29d99dcd4d9f9a8f845c123",
+        "mock": "b8cdf0513f5633a5582581928aabb0a8cee84094c29d99dcd4d9f9a8f845c123"
+      },
+      "replyDigest": {
+        "mock": "336fe81ad2bb210d03204669f2fa2c304ab2e6256b9d4c1ec5da1f04c95f4464",
+        "forwarder": "336fe81ad2bb210d03204669f2fa2c304ab2e6256b9d4c1ec5da1f04c95f4464"
+      },
+      "httpResponseDigest": {
+        "direct": "a0af1f7ad3adfe566b68d29c316a16ce1cda23236c6a4b4d90b91a8f5f60cdf2",
+        "forwarded": "a0af1f7ad3adfe566b68d29c316a16ce1cda23236c6a4b4d90b91a8f5f60cdf2"
+      }
+    },
+    {
+      "id": "ridge-poster",
+      "label": "Alpine Dusk · Poster",
+      "method": "GET",
+      "path": "/sample/ridge/poster.jpg",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 163594,
+      "responseWireBytes": 163783,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "de776465fa6205ef8e604df807630e256d190ffc3c5113728f9a664993a11c07",
+        "forwarder": "de776465fa6205ef8e604df807630e256d190ffc3c5113728f9a664993a11c07",
+        "mock": "de776465fa6205ef8e604df807630e256d190ffc3c5113728f9a664993a11c07"
+      },
+      "replyDigest": {
+        "mock": "3d7323e834ee650944bbe921f39035e1103dbd742cd04d1edb1a0973cba41b05",
+        "forwarder": "3d7323e834ee650944bbe921f39035e1103dbd742cd04d1edb1a0973cba41b05"
+      },
+      "httpResponseDigest": {
+        "direct": "6c661a587ec5c9ac309a889ea2fb85a2e331633e8165502f3dde845bf56fc09e",
+        "forwarded": "6c661a587ec5c9ac309a889ea2fb85a2e331633e8165502f3dde845bf56fc09e"
+      }
+    },
+    {
+      "id": "ridge-part00",
+      "label": "Alpine Dusk · Segment 1",
+      "method": "GET",
+      "path": "/sample/ridge/part00.ts",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 227104,
+      "responseWireBytes": 227293,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "84c8455f62ab2871f83b51e2b4203c2a6ceda4644a8f16b22cf5479ba78080f4",
+        "forwarder": "84c8455f62ab2871f83b51e2b4203c2a6ceda4644a8f16b22cf5479ba78080f4",
+        "mock": "84c8455f62ab2871f83b51e2b4203c2a6ceda4644a8f16b22cf5479ba78080f4"
+      },
+      "replyDigest": {
+        "mock": "73774826d25c821df21af58b4d4fb1c253efd4c417ffdad6d23371b0d4bcd049",
+        "forwarder": "73774826d25c821df21af58b4d4fb1c253efd4c417ffdad6d23371b0d4bcd049"
+      },
+      "httpResponseDigest": {
+        "direct": "899f55218f49e99993e7ffbc9d71968383e34df016eee0e59343f448ed5ade8b",
+        "forwarded": "899f55218f49e99993e7ffbc9d71968383e34df016eee0e59343f448ed5ade8b"
+      }
+    },
+    {
+      "id": "ridge-part01",
+      "label": "Alpine Dusk · Segment 2",
+      "method": "GET",
+      "path": "/sample/ridge/part01.ts",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 276172,
+      "responseWireBytes": 276361,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "89f2125e9d02c4c08a01fc2a9b777e2fab956ced27f1ec514dc595c67f76fd23",
+        "forwarder": "89f2125e9d02c4c08a01fc2a9b777e2fab956ced27f1ec514dc595c67f76fd23",
+        "mock": "89f2125e9d02c4c08a01fc2a9b777e2fab956ced27f1ec514dc595c67f76fd23"
+      },
+      "replyDigest": {
+        "mock": "23673054cb9b0c82587ecc958a9d322f0d7ade7b57039c7f8c22b69cc86f187d",
+        "forwarder": "23673054cb9b0c82587ecc958a9d322f0d7ade7b57039c7f8c22b69cc86f187d"
+      },
+      "httpResponseDigest": {
+        "direct": "6614cc172d13ced687d3beb2e1630ce978d351f956ec9996035232ccdebc8c96",
+        "forwarded": "6614cc172d13ced687d3beb2e1630ce978d351f956ec9996035232ccdebc8c96"
+      }
+    },
+    {
+      "id": "ridge-part02",
+      "label": "Alpine Dusk · Segment 3",
+      "method": "GET",
+      "path": "/sample/ridge/part02.ts",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 267336,
+      "responseWireBytes": 267525,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "5ebeeb4d36839deb912dd7f15ab8a8e97c90c76049172004bdc8c179b1cfd780",
+        "forwarder": "5ebeeb4d36839deb912dd7f15ab8a8e97c90c76049172004bdc8c179b1cfd780",
+        "mock": "5ebeeb4d36839deb912dd7f15ab8a8e97c90c76049172004bdc8c179b1cfd780"
+      },
+      "replyDigest": {
+        "mock": "325962c115d5c35e2f9d4ec02627139114440f6a0810bb517c6acfd2c1e46cdc",
+        "forwarder": "325962c115d5c35e2f9d4ec02627139114440f6a0810bb517c6acfd2c1e46cdc"
+      },
+      "httpResponseDigest": {
+        "direct": "ed544791e24265e54bfa77535335c6fe701f6b5d5eb99ae4dfa5936f4238e315",
+        "forwarded": "ed544791e24265e54bfa77535335c6fe701f6b5d5eb99ae4dfa5936f4238e315"
+      }
+    },
+    {
+      "id": "ridge-part03",
+      "label": "Alpine Dusk · Segment 4",
+      "method": "GET",
+      "path": "/sample/ridge/part03.ts",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 271472,
+      "responseWireBytes": 271661,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "5cf1906f0932e9041e276b6b07dec1a6cfd87be1d673520ac97cfe1bae10c3a8",
+        "forwarder": "5cf1906f0932e9041e276b6b07dec1a6cfd87be1d673520ac97cfe1bae10c3a8",
+        "mock": "5cf1906f0932e9041e276b6b07dec1a6cfd87be1d673520ac97cfe1bae10c3a8"
+      },
+      "replyDigest": {
+        "mock": "beca732349926e94eccedc6c3d832be2fed504235e47d05c4782df287395c1b2",
+        "forwarder": "beca732349926e94eccedc6c3d832be2fed504235e47d05c4782df287395c1b2"
+      },
+      "httpResponseDigest": {
+        "direct": "eb7b48c22953fb5f56b3794d8d9e8fcc68aa1eef643014e7d7a94dba2c6ba756",
+        "forwarded": "eb7b48c22953fb5f56b3794d8d9e8fcc68aa1eef643014e7d7a94dba2c6ba756"
+      }
+    },
+    {
+      "id": "ridge-part04",
+      "label": "Alpine Dusk · Segment 5",
+      "method": "GET",
+      "path": "/sample/ridge/part04.ts",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 260568,
+      "responseWireBytes": 260757,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "944e959a0c817077afd60fa07c72adac2f965e2aa273315ffbcd52436d975a5c",
+        "forwarder": "944e959a0c817077afd60fa07c72adac2f965e2aa273315ffbcd52436d975a5c",
+        "mock": "944e959a0c817077afd60fa07c72adac2f965e2aa273315ffbcd52436d975a5c"
+      },
+      "replyDigest": {
+        "mock": "342b39bc186bf0dbb2a9e83719fb61b700273f10b41d3515e70882deb45c8004",
+        "forwarder": "342b39bc186bf0dbb2a9e83719fb61b700273f10b41d3515e70882deb45c8004"
+      },
+      "httpResponseDigest": {
+        "direct": "5c793d88f89ef5ee096b34c9916d48c86898e9b8763c6a792a2e4b85fdd7a6ff",
+        "forwarded": "5c793d88f89ef5ee096b34c9916d48c86898e9b8763c6a792a2e4b85fdd7a6ff"
+      }
+    },
+    {
+      "id": "tide-playlist",
+      "label": "Ocean Drift · HLS playlist",
+      "method": "GET",
+      "path": "/sample/tide/index.m3u8",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 281,
+      "responseWireBytes": 486,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "60bbafaafa68bb402f4bd074adc2d4d968333613240307e186efda11eee84d29",
+        "forwarder": "60bbafaafa68bb402f4bd074adc2d4d968333613240307e186efda11eee84d29",
+        "mock": "60bbafaafa68bb402f4bd074adc2d4d968333613240307e186efda11eee84d29"
+      },
+      "replyDigest": {
+        "mock": "336fe81ad2bb210d03204669f2fa2c304ab2e6256b9d4c1ec5da1f04c95f4464",
+        "forwarder": "336fe81ad2bb210d03204669f2fa2c304ab2e6256b9d4c1ec5da1f04c95f4464"
+      },
+      "httpResponseDigest": {
+        "direct": "a0af1f7ad3adfe566b68d29c316a16ce1cda23236c6a4b4d90b91a8f5f60cdf2",
+        "forwarded": "a0af1f7ad3adfe566b68d29c316a16ce1cda23236c6a4b4d90b91a8f5f60cdf2"
+      }
+    },
+    {
+      "id": "tide-poster",
+      "label": "Ocean Drift · Poster",
+      "method": "GET",
+      "path": "/sample/tide/poster.jpg",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 225124,
+      "responseWireBytes": 225313,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "e0ccb5fac38b89f55314d046629df635e073e4097a79f555a26c5d1638a63b27",
+        "forwarder": "e0ccb5fac38b89f55314d046629df635e073e4097a79f555a26c5d1638a63b27",
+        "mock": "e0ccb5fac38b89f55314d046629df635e073e4097a79f555a26c5d1638a63b27"
+      },
+      "replyDigest": {
+        "mock": "b309b3c358b6ccc22124c4af4b38d9dcbdf4154c20a847ecd55d4d3edbf363ed",
+        "forwarder": "b309b3c358b6ccc22124c4af4b38d9dcbdf4154c20a847ecd55d4d3edbf363ed"
+      },
+      "httpResponseDigest": {
+        "direct": "735c09a5b7ea3ea07a15f5fa9ba21b25debc7ce635bb40ec2dd3e0ba30fe9650",
+        "forwarded": "735c09a5b7ea3ea07a15f5fa9ba21b25debc7ce635bb40ec2dd3e0ba30fe9650"
+      }
+    },
+    {
+      "id": "tide-part00",
+      "label": "Ocean Drift · Segment 1",
+      "method": "GET",
+      "path": "/sample/tide/part00.ts",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 667024,
+      "responseWireBytes": 667213,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "bb0c3d41ae1fe15e154f49c13c310cb2d28fa7234f1b562fe6ee42eefc9409cb",
+        "forwarder": "bb0c3d41ae1fe15e154f49c13c310cb2d28fa7234f1b562fe6ee42eefc9409cb",
+        "mock": "bb0c3d41ae1fe15e154f49c13c310cb2d28fa7234f1b562fe6ee42eefc9409cb"
+      },
+      "replyDigest": {
+        "mock": "c3c248551fbcf65ecf4e650eb697ac3419726011be95b6c0cbef1c6fad85f052",
+        "forwarder": "c3c248551fbcf65ecf4e650eb697ac3419726011be95b6c0cbef1c6fad85f052"
+      },
+      "httpResponseDigest": {
+        "direct": "5eb5f3334f4450b70ca678b70c9b42cd83e44063161d7f6d2b45dd637f53d803",
+        "forwarded": "5eb5f3334f4450b70ca678b70c9b42cd83e44063161d7f6d2b45dd637f53d803"
+      }
+    },
+    {
+      "id": "tide-part01",
+      "label": "Ocean Drift · Segment 2",
+      "method": "GET",
+      "path": "/sample/tide/part01.ts",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 696540,
+      "responseWireBytes": 696729,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "cbdc796cf100313a8729a01349442ce5b84c9e04fa236779ed11eff2c6455f72",
+        "forwarder": "cbdc796cf100313a8729a01349442ce5b84c9e04fa236779ed11eff2c6455f72",
+        "mock": "cbdc796cf100313a8729a01349442ce5b84c9e04fa236779ed11eff2c6455f72"
+      },
+      "replyDigest": {
+        "mock": "45702233703417bb90e2e4ad028609b21d8d3ff5f9d788e58d3144d8818d1c66",
+        "forwarder": "45702233703417bb90e2e4ad028609b21d8d3ff5f9d788e58d3144d8818d1c66"
+      },
+      "httpResponseDigest": {
+        "direct": "1293b9974c52c502bedd714cbe6eecaddfebe3fd41348cda5e8ccc7e7eff0c0c",
+        "forwarded": "1293b9974c52c502bedd714cbe6eecaddfebe3fd41348cda5e8ccc7e7eff0c0c"
+      }
+    },
+    {
+      "id": "tide-part02",
+      "label": "Ocean Drift · Segment 3",
+      "method": "GET",
+      "path": "/sample/tide/part02.ts",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 692404,
+      "responseWireBytes": 692593,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "e9f0fb0d4da10c99b1a7a3565e22034facb0fd615a8fa357d544349d4bc6b415",
+        "forwarder": "e9f0fb0d4da10c99b1a7a3565e22034facb0fd615a8fa357d544349d4bc6b415",
+        "mock": "e9f0fb0d4da10c99b1a7a3565e22034facb0fd615a8fa357d544349d4bc6b415"
+      },
+      "replyDigest": {
+        "mock": "5f528f8dcb29ba3dcb297a052e0eb378973be64446134b8bd2324e4f4f377469",
+        "forwarder": "5f528f8dcb29ba3dcb297a052e0eb378973be64446134b8bd2324e4f4f377469"
+      },
+      "httpResponseDigest": {
+        "direct": "d5f6efff54fb4a0f6df1f3e97c53417fb583c7d99301aea8e4494d49e04355e6",
+        "forwarded": "d5f6efff54fb4a0f6df1f3e97c53417fb583c7d99301aea8e4494d49e04355e6"
+      }
+    },
+    {
+      "id": "tide-part03",
+      "label": "Ocean Drift · Segment 4",
+      "method": "GET",
+      "path": "/sample/tide/part03.ts",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 703684,
+      "responseWireBytes": 703873,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "011999868a8dcec82f00a42612d544a49832fd416b0f321c53acde79a5777a8f",
+        "forwarder": "011999868a8dcec82f00a42612d544a49832fd416b0f321c53acde79a5777a8f",
+        "mock": "011999868a8dcec82f00a42612d544a49832fd416b0f321c53acde79a5777a8f"
+      },
+      "replyDigest": {
+        "mock": "e276a4183373ce045974e64e304a20ac96f6e3ee6ca2679ad32dc21045a54a81",
+        "forwarder": "e276a4183373ce045974e64e304a20ac96f6e3ee6ca2679ad32dc21045a54a81"
+      },
+      "httpResponseDigest": {
+        "direct": "cc4c1a2f664512172488fe0592b3a3da039ce8cd49d05550cc284160595646ec",
+        "forwarded": "cc4c1a2f664512172488fe0592b3a3da039ce8cd49d05550cc284160595646ec"
+      }
+    },
+    {
+      "id": "tide-part04",
+      "label": "Ocean Drift · Segment 5",
+      "method": "GET",
+      "path": "/sample/tide/part04.ts",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 699360,
+      "responseWireBytes": 699549,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "e5d9a0264c575283d1d268f5538c480a9ad0cf459a56691803df1a3b8d084655",
+        "forwarder": "e5d9a0264c575283d1d268f5538c480a9ad0cf459a56691803df1a3b8d084655",
+        "mock": "e5d9a0264c575283d1d268f5538c480a9ad0cf459a56691803df1a3b8d084655"
+      },
+      "replyDigest": {
+        "mock": "678607da41bf2f867571cdeb2ceb0ada15cc8d240162196f8c457a742bfa856f",
+        "forwarder": "678607da41bf2f867571cdeb2ceb0ada15cc8d240162196f8c457a742bfa856f"
+      },
+      "httpResponseDigest": {
+        "direct": "fbf06e416e6582fbcd2c5e385856950490a649020ee170fd9e649224dc66fb74",
+        "forwarded": "fbf06e416e6582fbcd2c5e385856950490a649020ee170fd9e649224dc66fb74"
+      }
+    },
+    {
+      "id": "orbit-playlist",
+      "label": "Polar Night · HLS playlist",
+      "method": "GET",
+      "path": "/sample/orbit/index.m3u8",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 281,
+      "responseWireBytes": 486,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "f62814b854e4c4f5a9190c1355c6d2a9de20143c0070330a94965594856f11f3",
+        "forwarder": "f62814b854e4c4f5a9190c1355c6d2a9de20143c0070330a94965594856f11f3",
+        "mock": "f62814b854e4c4f5a9190c1355c6d2a9de20143c0070330a94965594856f11f3"
+      },
+      "replyDigest": {
+        "mock": "336fe81ad2bb210d03204669f2fa2c304ab2e6256b9d4c1ec5da1f04c95f4464",
+        "forwarder": "336fe81ad2bb210d03204669f2fa2c304ab2e6256b9d4c1ec5da1f04c95f4464"
+      },
+      "httpResponseDigest": {
+        "direct": "a0af1f7ad3adfe566b68d29c316a16ce1cda23236c6a4b4d90b91a8f5f60cdf2",
+        "forwarded": "a0af1f7ad3adfe566b68d29c316a16ce1cda23236c6a4b4d90b91a8f5f60cdf2"
+      }
+    },
+    {
+      "id": "orbit-poster",
+      "label": "Polar Night · Poster",
+      "method": "GET",
+      "path": "/sample/orbit/poster.jpg",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 237823,
+      "responseWireBytes": 238012,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "18b047d643ad94a16b53399b163e1572637565f8ef6dd4337ede2396cff8c794",
+        "forwarder": "18b047d643ad94a16b53399b163e1572637565f8ef6dd4337ede2396cff8c794",
+        "mock": "18b047d643ad94a16b53399b163e1572637565f8ef6dd4337ede2396cff8c794"
+      },
+      "replyDigest": {
+        "mock": "249472cec74cb82d2776cfdfad92421fe1593b73decf70be09ed8fcf516ce4e4",
+        "forwarder": "249472cec74cb82d2776cfdfad92421fe1593b73decf70be09ed8fcf516ce4e4"
+      },
+      "httpResponseDigest": {
+        "direct": "e5ad2a89362f7a6f961d1654fed95f6171701c2c892d7376a9def1837f0f3108",
+        "forwarded": "e5ad2a89362f7a6f961d1654fed95f6171701c2c892d7376a9def1837f0f3108"
+      }
+    },
+    {
+      "id": "orbit-part00",
+      "label": "Polar Night · Segment 1",
+      "method": "GET",
+      "path": "/sample/orbit/part00.ts",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 654240,
+      "responseWireBytes": 654429,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "97a7da8354b17e1521acdc42f8fcef45d26eeca420d120eed3563cd52e22b5c1",
+        "forwarder": "97a7da8354b17e1521acdc42f8fcef45d26eeca420d120eed3563cd52e22b5c1",
+        "mock": "97a7da8354b17e1521acdc42f8fcef45d26eeca420d120eed3563cd52e22b5c1"
+      },
+      "replyDigest": {
+        "mock": "f3c4be7eef44ee7d080db95b71068dd29ba4084f8685303f5728171a983d5c7f",
+        "forwarder": "f3c4be7eef44ee7d080db95b71068dd29ba4084f8685303f5728171a983d5c7f"
+      },
+      "httpResponseDigest": {
+        "direct": "a230060c3c1c5b2f64c6e6bef48d126c3843741784bbd91f1e9d47f17dab12e3",
+        "forwarded": "a230060c3c1c5b2f64c6e6bef48d126c3843741784bbd91f1e9d47f17dab12e3"
+      }
+    },
+    {
+      "id": "orbit-part01",
+      "label": "Polar Night · Segment 2",
+      "method": "GET",
+      "path": "/sample/orbit/part01.ts",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 658564,
+      "responseWireBytes": 658753,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "82028d9f50c6c4f6a73b1f00e4f34553e313f99d8315a001bc05deebe1c2b18c",
+        "forwarder": "82028d9f50c6c4f6a73b1f00e4f34553e313f99d8315a001bc05deebe1c2b18c",
+        "mock": "82028d9f50c6c4f6a73b1f00e4f34553e313f99d8315a001bc05deebe1c2b18c"
+      },
+      "replyDigest": {
+        "mock": "6ed06208a2a96c4766386de1587f548d9aba88396a289b0435dde8d60c70186c",
+        "forwarder": "6ed06208a2a96c4766386de1587f548d9aba88396a289b0435dde8d60c70186c"
+      },
+      "httpResponseDigest": {
+        "direct": "0383243e4f4cb63d86ae25e577a6b4c380fab9f69aaa516269f7f9e3792f416d",
+        "forwarded": "0383243e4f4cb63d86ae25e577a6b4c380fab9f69aaa516269f7f9e3792f416d"
+      }
+    },
+    {
+      "id": "orbit-part02",
+      "label": "Polar Night · Segment 3",
+      "method": "GET",
+      "path": "/sample/orbit/part02.ts",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 688644,
+      "responseWireBytes": 688833,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "6d756ee5cd6076b259eb38288a5e3946b0e3d2f00047acb588e2ca0dbeb918bf",
+        "forwarder": "6d756ee5cd6076b259eb38288a5e3946b0e3d2f00047acb588e2ca0dbeb918bf",
+        "mock": "6d756ee5cd6076b259eb38288a5e3946b0e3d2f00047acb588e2ca0dbeb918bf"
+      },
+      "replyDigest": {
+        "mock": "ef1be8ce05b3285736130f9091cb5d4e12464fb9c8123d33765631f93a07af0d",
+        "forwarder": "ef1be8ce05b3285736130f9091cb5d4e12464fb9c8123d33765631f93a07af0d"
+      },
+      "httpResponseDigest": {
+        "direct": "68d2df8d2703585560a8fe04ad2fd3d4334bdba9310f89643c702335fdf14505",
+        "forwarded": "68d2df8d2703585560a8fe04ad2fd3d4334bdba9310f89643c702335fdf14505"
+      }
+    },
+    {
+      "id": "orbit-part03",
+      "label": "Polar Night · Segment 4",
+      "method": "GET",
+      "path": "/sample/orbit/part03.ts",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 676236,
+      "responseWireBytes": 676425,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "b6d2301378039315fe693502a25b419b4d6bf1400c5b44ea3514f095074d60f1",
+        "forwarder": "b6d2301378039315fe693502a25b419b4d6bf1400c5b44ea3514f095074d60f1",
+        "mock": "b6d2301378039315fe693502a25b419b4d6bf1400c5b44ea3514f095074d60f1"
+      },
+      "replyDigest": {
+        "mock": "f43a839aa7b7908a6b7b584ca9e2c63c5e8da1d4c5ca4fe35c1b13737cae90a2",
+        "forwarder": "f43a839aa7b7908a6b7b584ca9e2c63c5e8da1d4c5ca4fe35c1b13737cae90a2"
+      },
+      "httpResponseDigest": {
+        "direct": "d5a45a6d05f129229d3ad7b587604cfb289a73b4dad63f1f5d5ef01c971d51fa",
+        "forwarded": "d5a45a6d05f129229d3ad7b587604cfb289a73b4dad63f1f5d5ef01c971d51fa"
+      }
+    },
+    {
+      "id": "orbit-part04",
+      "label": "Polar Night · Segment 5",
+      "method": "GET",
+      "path": "/sample/orbit/part04.ts",
+      "status": 200,
+      "requestBodyBytes": 0,
+      "responseBodyBytes": 673416,
+      "responseWireBytes": 673605,
+      "checks": {
+        "request": true,
+        "returnPath": true,
+        "status": true,
+        "headers": true,
+        "body": true,
+        "fullResponse": true
+      },
+      "passed": true,
+      "requestDigest": {
+        "expected": "c4855ed472fe87fd99a87c3b1942a12e1b61e39968286ad308042e64ef9f57bd",
+        "forwarder": "c4855ed472fe87fd99a87c3b1942a12e1b61e39968286ad308042e64ef9f57bd",
+        "mock": "c4855ed472fe87fd99a87c3b1942a12e1b61e39968286ad308042e64ef9f57bd"
+      },
+      "replyDigest": {
+        "mock": "265ef0d89787dded5f58d65557f8da55a5cd7fcb28061f14267c5349b194e338",
+        "forwarder": "265ef0d89787dded5f58d65557f8da55a5cd7fcb28061f14267c5349b194e338"
+      },
+      "httpResponseDigest": {
+        "direct": "c00e05f32c75de9fd9b5a78315b44b3c44d0812ee0d7f41da662c71b726e68e7",
+        "forwarded": "c00e05f32c75de9fd9b5a78315b44b3c44d0812ee0d7f41da662c71b726e68e7"
+      }
+    }
+  ]
+}

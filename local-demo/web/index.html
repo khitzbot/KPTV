@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Relay · Forwarding check</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/hls.js" defer></script>
+  <script src="/demo.js" defer></script>
+</head>
+<body>
+  <header><div class="wrap bar">
+    <div class="brand"><img src="/mark.svg" alt="">Relay</div>
+    <span class="section">Local TV demo</span>
+    <span class="mode">PC dashboard</span>
+  </div></header>
+  <main class="wrap">
+    <div class="head">
+      <h1>Forwarding check</h1>
+      <div class="actions">
+        <a href="/report.json" download="relay-results.json"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>JSON report</a>
+        <button id="run"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7 M4 4v6h6"/></svg>Run again</button>
+      </div>
+    </div>
+    <div class="hero">
+      <section class="summary" aria-live="polite">
+        <div id="state"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg><span id="outcome">Checking samples</span></div>
+        <h2 id="summary">Comparing responses…</h2>
+        <dl>
+          <div><dt>Application requests</dt><dd id="requests">—</dd></div>
+          <div><dt>Complete HTTP responses</dt><dd id="responses">—</dd></div>
+          <div><dt>Response bytes compared</dt><dd id="bytes">—</dd></div>
+        </dl>
+        <p id="stamp"></p>
+      </section>
+      <section class="preview" aria-label="Local HLS playback">
+        <video id="screen" controls autoplay loop muted playsinline></video>
+        <div class="picker">
+          <span>Sample channel</span>
+          <select aria-label="Sample channel" id="channel"></select>
+        </div>
+      </section>
+    </div>
+    <p id="error" role="alert" hidden></p>
+    <section id="magPanel" hidden>
+      <div>
+        <h2>MAG box</h2>
+        <p>Enter this address in an unused portal slot on the box.</p>
+        <a id="magUrl" target="_blank" rel="noreferrer"></a>
+      </div>
+      <div>
+        <strong>Activity from other devices</strong>
+        <p id="magStatus"></p>
+        <p id="magTime"></p>
+      </div>
+    </section>
+    <div class="head results">
+      <h2>Sample results</h2>
+      <div class="tabs" role="group" aria-label="Filter samples">
+        <button data-group="all" aria-pressed="true">All</button>
+        <button data-group="portal" aria-pressed="false">Catalogue</button>
+        <button data-group="media" aria-pressed="false">Media</button>
+      </div>
+    </div>
+    <div class="table">
+      <div class="row headings"><span>Sample</span><span>HTTP</span><span>Body bytes</span><span>Comparison</span></div>
+      <div id="rows"></div>
+    </div>
+    <footer>
+      Only fixed TV samples run here. Request comparisons cover the method, exact path and query, sample headers and body. Response comparisons include the status line, all headers and body bytes. The demo has no provider connection or device login. The comparisons run on this PC. A separate LAN player is available in MAG mode.
+    </footer>
+  </main>
+</body>
+</html>

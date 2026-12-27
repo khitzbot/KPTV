@@ -1,0 +1,19 @@
+# Device authorization for an operator-controlled service
+
+This is a reusable HTTPS server component for operators who can issue unique client certificates and integrate server code. It runs independently of Relay TV. It has not been installed on a provider service. Compatibility with a particular MAG model or an existing Ministra deployment is unknown.
+
+## Trust model
+
+A trusted issuer enrolls each device separately. The device must be able to keep its own private key and use it for mutual TLS. Prefer a hardware-protected, non-exportable key. The HTTPS service verifies the certificate chain against the operator’s device CA, then checks the leaf certificate against a server-controlled registry. A MAC address, user-supplied account name or request header cannot grant access. [OWASP explains mutual TLS](https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html#client-certificates-and-mutual-tls) and [Node documents the TLS server options](https://nodejs.org/api/tls.html#tlscreateserveroptions-secureconnectionlistener).
+
+## Integration contract
+
+- Import `Registry` and `protectedServer` from [guard.mjs](guard.mjs). Load `registry.replace(records)` from a trusted registration store, outside the public HTTP interface. Each record contains the operator's opaque `accountId` and unique `deviceId`, the enrolled certificate's uppercase colon-delimited SHA-256 fingerprint in `fingerprint256`, and a `status` of `active`, `disabled` or `revoked`. The fingerprint identifies an already verified certificate. It is not a password.
+- Supply `protectedServer` with the server's `key`, `cert`, dedicated `deviceCA`, the `registry`, an `audit(event)` function, and an application `handler(request, response, principal)`. It returns a Node HTTPS server. It opens no port until the operator binds it. The TLS connection must terminate at this server for its certificate checks to work.
+- The handler receives an immutable principal from the registry. Use its account and device IDs for the application’s own subscription, content, session and concurrency controls. Protect all applicable services, including media access. The component does not supply a portal, billing integration, stream authorization or session management.
+- The registry starts empty. A malformed or ambiguous replacement clears it. An unavailable audit sink blocks dispatch. The audit callback receives the UTC time, random event ID and outcome code only. No credentials, query parameters or certificate material enter these events. See [OWASP authorization guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html#validate-the-permissions-on-every-request) and [logging exclusions](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#data-to-exclude).
+- Apply revocations to every instance. Registered status is checked at each request. Removing a device blocks subsequent requests after the registry update. Active video responses already in progress require application-level termination. Production deployment needs operator-managed enrollment, protected keys, renewal, CA revocation handling, reliable policy distribution, monitoring and a recovery procedure. If the hardware lacks client-certificate support, use a vendor-supported device enrollment method.
+
+## Local verification
+
+From the project root, run `node --test device-guard/test/*.test.mjs`. Node 24 and Python with the `cryptography` package were used. The test fixture generates short-lived certificates in memory, with no key files. Four checks use a temporary local HTTPS listener restricted to 127.0.0.1. They cover approved enrollment, inactive or absent registration, invalid policy updates, and the requirement for a client certificate. These results describe only the reference component. They are not a security assessment of the operator’s portal.

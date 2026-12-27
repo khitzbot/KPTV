@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101114">
+  <title>Relay TV</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/app.css">
+  <script src="/hls.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header><div class="wrap bar">
+    <a class="brand" href="/" aria-label="Relay TV home"><img src="/mark.svg" width="35" height="35" alt="">Relay</a>
+    <nav aria-label="Player">
+      <a class="active" href="#watch" aria-current="page"><i data-icon="tv"></i>Watch</a>
+      <button data-open="web"><i data-icon="layers"></i>Sources</button>
+    </nav>
+    <div class="server" role="status"><span class="light"></span><span id="serverLabel">Connecting</span></div>
+    <button class="btn primary" data-open="web"><i data-icon="browser"></i>My provider</button>
+  </div></header>
+  <main class="wrap layout" id="watch">
+    <section class="viewer" aria-label="Player">
+      <div id="stage" class="stage" tabindex="0" aria-label="Player. Space to pause, F for fullscreen, M for mute.">
+        <video id="screen" playsinline muted preload="metadata" poster="/demo/ridge/poster.jpg"></video>
+        <div class="shade"></div>
+        <div id="badge" class="badge">DEMO</div>
+        <button class="icon center" id="center" aria-label="Play" hidden><i data-icon="play"></i></button>
+        <div class="failure" id="failure" hidden><p id="reason" role="alert"></p><button id="retry" class="btn">Retry</button></div>
+        <div class="controls">
+          <input id="seek" type="range" value="0" min="0" max="1000" aria-label="Seek" hidden>
+          <div class="toolbar">
+            <button class="icon" id="toggle" aria-label="Play"><i data-icon="play"></i></button>
+            <button class="icon" id="sound" aria-label="Unmute"><i data-icon="mute"></i></button>
+            <input id="volume" type="range" min="0" max="100" value="0" aria-label="Volume">
+            <span id="timing"></span>
+            <div class="space"></div>
+            <span id="resolution"></span>
+            <button class="icon" id="pip" aria-label="Picture in picture"><i data-icon="pip"></i></button>
+            <button class="icon" id="full" aria-label="Fullscreen"><i data-icon="full"></i></button>
+          </div>
+        </div>
+      </div>
+      <div class="now">
+        <div>
+          <div class="eyebrow"><span class="signal"><b></b><b></b><b></b><b></b></span><span id="activity">Now playing</span></div>
+          <h1 id="title">Alpine Dusk</h1>
+          <div class="metadata" id="meta"></div>
+        </div>
+        <div class="nowActions">
+          <button class="round" id="prev" aria-label="Previous channel"><i data-icon="prev"></i></button>
+          <button class="round" id="next" aria-label="Next channel"><i data-icon="next"></i></button>
+          <button class="btn" id="disconnect" hidden><i data-icon="stop"></i>Disconnect</button>
+        </div>
+      </div>
+    </section>
+    <aside aria-labelledby="channelsHeading">
+      <div class="paneltop">
+        <h2 id="channelsHeading">Channels <span id="count"></span></h2>
+        <button class="icon" data-open="output" aria-label="Send playlist to MAG"><i data-icon="cast"></i></button>
+      </div>
+      <label class="search"><i data-icon="search"></i><input id="search" type="search" aria-label="Search channels" placeholder="Search channels" autocomplete="off"><kbd>/</kbd></label>
+      <div class="tabs">
+        <button aria-pressed="true" id="all">All channels</button>
+        <button aria-pressed="false" id="saved"><i data-icon="star"></i>Favorites</button>
+      </div>
+      <div id="channels"></div>
+      <div class="addRow"><button class="btn wide" data-open="playlist"><i data-icon="plus"></i>Add playlist</button></div>
+    </aside>
+  </main>
+  <dialog aria-labelledby="settings">
+    <div class="dialogTop"><h2 id="settings">Sources</h2><button class="icon" id="close" aria-label="Close"><i data-icon="close"></i></button></div>
+    <div class="options">
+      <button data-pane="web">Web player</button><button data-pane="input">MAG input</button><button data-pane="playlist">Playlist</button><button data-pane="output">MAG output</button>
+    </div>
+    <section id="web" class="pane">
+      <h3>Watch with your provider</h3>
+      <p>Relay plays local demos until you add a playlist. For portal access, sign in directly with your operator’s web player.</p>
+      <div id="providerHome" hidden>
+        <div class="paneltop"><strong id="providerDomain"></strong><small>Unverified</small></div>
+        <p id="homeNote" class="hint"></p>
+        <button class="btn wide" id="openHome">Open provider homepage<i data-icon="external"></i></button>
+      </div>
+      <form id="openWebsite">
+        <label for="website">Provider’s web player link</label>
+        <input id="website" type="url" placeholder="https://tv.example.com/player/" required autocomplete="off">
+        <button class="btn primary wide">Open web player<i data-icon="external"></i></button>
+      </form>
+      <h4>Only have a MAG portal?</h4>
+      <p id="request">Can you enable browser access for my TV subscription and send the official web player link and sign-in instructions? I’d also like to register another box under its own identity. What are my device and simultaneous playback limits?</p>
+      <button id="copyRequest" class="textBtn"><i data-icon="copy"></i>Copy request for provider</button>
+    </section>
+    <section id="input" class="pane" hidden>
+      <h3>View the registered MAG box</h3>
+      <p>Connect the MAG’s HDMI output to a USB capture card on this PC. Use the MAG remote to tune channels. Only unprotected video you have permission to display will work.</p>
+      <div class="diagram" aria-label="Connection diagram"><span><i data-icon="tv"></i>MAG box</span><em>→</em><span><i data-icon="hdmi"></i>USB capture</span><em>→</em><span><i data-icon="browser"></i>Browser</span></div>
+      <p class="hint">The browser may briefly open your default camera or microphone to list inputs when you click each button. The preview stays in this tab. Nothing is recorded or shared.</p>
+      <div class="line"><button class="btn" id="videoDevices">List video inputs</button><button class="btn" id="audioDevices">List audio inputs</button></div>
+      <label for="camera">Capture card video</label>
+      <select id="camera"><option value="">Select video input</option></select>
+      <label for="mic">Capture card audio</label>
+      <select id="mic"><option value="">No audio</option></select>
+      <button id="startInput" class="btn primary wide" disabled>View MAG input</button>
+    </section>
+    <section id="playlist" class="pane" hidden>
+      <h3>Add a playlist</h3>
+      <p>Use a provider-approved M3U channel list or an unencrypted HLS stream. A MAG portal address won’t work here.</p>
+      <form id="import">
+        <label for="link">HTTPS playlist or HLS link</label>
+        <input id="link" type="url" placeholder="https://video.example.com/live.m3u8" autocomplete="off">
+        <label for="file">Or choose a local M3U file</label>
+        <input id="file" type="file" accept=".m3u,.m3u8">
+        <label for="channelName">Single stream name <span>(optional)</span></label>
+        <input id="channelName" type="text" placeholder="My channel" maxlength="80" autocomplete="off">
+        <p class="hint" id="importHint">Public HTTPS sources only. Importing replaces the current list for this server session. Demo channels stay available.</p>
+        <button id="submitList" class="btn wide primary">Import playlist</button>
+      </form>
+      <button id="clear" class="textBtn" hidden>Remove imported channels</button>
+    </section>
+    <section id="output" class="pane" hidden>
+      <h3>Send a playlist to one MAG</h3>
+      <p id="exportInfo"></p>
+      <form id="share">
+        <label for="adapter">This PC’s local network address</label>
+        <select required id="adapter"></select>
+        <label for="address">MAG box IPv4 address</label>
+        <input required id="address" type="text" placeholder="192.168.1.42" autocomplete="off">
+        <p class="hint">For a trusted home network only. The local playlist uses HTTP and a private link restricted to that IP. Sharing ends when you stop it or restart Relay.</p>
+        <button class="btn primary wide">Start sharing</button>
+      </form>
+      <div id="shared" hidden>
+        <label for="boxLink">Private playlist link</label><input readonly id="boxLink">
+        <button id="copyLink" class="textBtn"><i data-icon="copy"></i>Copy playlist link</button>
+        <p>On a compatible MAG, open the embedded portal and choose IPTV channels → Menu → Add IPTV list. Select UTF-8, enter the link and save. Leave the operator portal settings unchanged.</p>
+        <button id="stopShare" class="btn wide">Stop sharing</button>
+      </div>
+    </section>
+    <p role="status" id="message" hidden></p>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

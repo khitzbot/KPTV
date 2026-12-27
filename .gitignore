@@ -1,0 +1,26 @@
+# Device preferences and credentials
+private/
+.env*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+/local-demo/mag-config.json
+
+# The Sites checkout has its own Git history. All Worker inputs are in local-demo/phone.
+/sites/
+.openai/
+.runtime/
+node_modules/
+dist/
+test-results/
+playwright-report/
+__pycache__/
+*.pyc
+*.log
+*.tar.gz
+*.zip
+*.exe
+Thumbs.db
+.DS_Store

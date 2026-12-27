@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Relay TV • Local channels</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/tv.css">
+</head>
+<body>
+  <div id="menu">
+    <div id="landscape"></div>
+    <div id="shadow"></div>
+    <div id="canvas">
+      <div id="brand"><img src="/mark.svg" alt="">Relay</div>
+      <div id="source">LOCAL TV</div>
+      <div id="eyebrow">CHANNEL 01</div>
+      <h1 id="name">Alpine Dusk</h1>
+      <div id="description">Silent demo loop &nbsp;·&nbsp; 720p</div>
+      <div id="cards"></div>
+      <div id="help"><b>◀ &nbsp; ▶</b> Choose channel &nbsp; &nbsp; <b>OK</b> Watch &nbsp; &nbsp; <b>1 – 3</b> Tune directly &nbsp; &nbsp; <b>Back</b> Channel list</div>
+      <div id="problem" role="alert"></div>
+    </div>
+  </div>
+  <video id="video" playsinline muted></video>
+  <div id="tuned"></div>
+  <button id="exit" type="button">Back to channels</button>
+  <script src="/tv.js"></script>
+</body>
+</html>
