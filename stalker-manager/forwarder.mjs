@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { createServer, request as httpRequest } from 'node:http';
-import { request as httpsRequest } from 'node:https';
+import { Agent as HttpAgent, createServer, request as httpRequest } from 'node:http';
+import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import {
   extractMacFromRequest,
   formatMacValue,
@@ -37,6 +37,19 @@ const HOP_BY_HOP = new Set([
 
 const MAX_LOG_ENTRIES = 120;
 const MAX_REWRITE_BYTES = 16 * 1024 * 1024;
+
+// Shared keep-alive agents so repeated upstream requests (static assets, watchdog polling,
+// load.php endpoints) reuse established TCP/TLS connections instead of paying DNS+TCP+TLS
+// setup cost per request. LIFO scheduling prefers recently-used (warm) sockets.
+const AGENT_OPTIONS = {
+  keepAlive: true,
+  keepAliveMsecs: 30000,
+  maxSockets: 32,
+  maxTotalSockets: 64,
+  scheduling: 'lifo',
+};
+const httpAgent = new HttpAgent(AGENT_OPTIONS);
+const httpsAgent = new HttpsAgent(AGENT_OPTIONS);
 
 function normalizeIp(address) {
   if (!address) return '';
@@ -250,6 +263,7 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
         method: 'GET',
         headers,
         timeout: cfg.source.timeoutMs,
+        agent: isHttps ? httpsAgent : httpAgent,
       };
       if (isHttps) options.rejectUnauthorized = cfg.source.rejectUnauthorized;
 
@@ -337,6 +351,7 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
         method,
         headers,
         timeout: cfg.source.timeoutMs,
+        agent: isHttps ? httpsAgent : httpAgent,
       };
       if (isHttps) {
         options.rejectUnauthorized = cfg.source.rejectUnauthorized;
