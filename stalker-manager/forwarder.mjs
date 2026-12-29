@@ -10,6 +10,7 @@ import {
   removeCookieMac,
   setCookieMac,
 } from './config.mjs';
+import { computeIdentity, rewriteIdentityParams } from './identity.mjs';
 
 const HOP_BY_HOP = new Set([
   'connection',
@@ -35,7 +36,7 @@ const HOP_BY_HOP = new Set([
 ]);
 
 const MAX_LOG_ENTRIES = 120;
-const MAX_REWRITE_BYTES = 4 * 1024 * 1024;
+const MAX_REWRITE_BYTES = 16 * 1024 * 1024;
 
 function normalizeIp(address) {
   if (!address) return '';
@@ -187,6 +188,11 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
   let inflightResolve = null;
   const logs = [];
   const uniqueMacs = new Set();
+  // forwardedMac -> server-issued handshake random. The Stalker server binds
+  // each session to the random it hands out at handshake; presenting a
+  // different random in metrics on later calls breaks the device binding
+  // ("Device conflict - device_id mismatch"), so we capture and reuse it.
+  const handshakeRandoms = new Map();
   const stats = {
     totalRequests: 0,
     okResponses: 0,
@@ -339,7 +345,7 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
       const upstreamReq = transport(options, upstreamRes => {
         const statusCode = upstreamRes.statusCode || 0;
         if (rawNoBufferOnRedirect && [301, 302, 303, 307, 308].includes(statusCode) && upstreamRes.headers.location) {
-          resolve({ upstreamRes, bufferedBody: null, isRedirect: true });
+          resolve({ upstreamRes, bufferedBody: null, truncated: false, isRedirect: true });
           return;
         }
         const chunks = [];
@@ -350,7 +356,7 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
           (cfg.forwarder.logBodies && isPreviewableContentType(contentType));
 
         if (!shouldBuffer) {
-          resolve({ upstreamRes, bufferedBody: null, isRedirect: false });
+          resolve({ upstreamRes, bufferedBody: null, truncated: false, isRedirect: false });
           return;
         }
 
@@ -364,6 +370,7 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
           resolve({
             upstreamRes,
             bufferedBody: size <= MAX_REWRITE_BYTES ? Buffer.concat(chunks) : null,
+            truncated: size > MAX_REWRITE_BYTES,
             isRedirect: false,
           });
         });
@@ -588,6 +595,24 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
         }
       }
 
+      // 4b. Device identity spoofing: rewrite sn / device_id / device_id2 /
+      // signature / metrics / hw_version_2 (when present) to the identity the
+      // server derives from the forwarded MAC. With
+      // enable_device_id_validation = true the identity must be consistent per
+      // MAC or the registration is permanently locked, and it is a pure
+      // function of the MAC, so all boxes behind this gateway present one
+      // consistent identity per forwarded MAC.
+      const identityOptions = handshakeRandoms.has(forwardedMac)
+        ? { random: handshakeRandoms.get(forwardedMac) }
+        : {};
+      const applyIdentity = (url) => rewriteIdentityParams(url, forwardedMac, identityOptions);
+      if (forwardedMac) {
+        logEntry.rewrittenIdentityParams = applyIdentity(targetUrl);
+        logEntry.identity = computeIdentity(forwardedMac, identityOptions);
+        outHeaders.referer = `${targetUrl.origin}${activeBasePath || '/stalker_portal'}/c/index.html`;
+        outHeaders['x-user-agent'] = 'Model: MAG250; Link: WiFi';
+      }
+
       if (cfg.mac.addDiagnosticHeader) {
         outHeaders['x-kptv-forwarded-by'] = 'kptv-stalker-forwarder';
         if (incomingMacInfo.mac) outHeaders['x-kptv-client-mac'] = incomingMacInfo.mac;
@@ -610,11 +635,14 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
             activeOrigin = refreshed.origin;
             activeBasePath = refreshed.basePath;
             targetUrl = buildTargetUrl(activeOrigin, activeBasePath);
-            if (forwardedMac && cfg.mac.sendInQuery) {
-              targetUrl.searchParams.set('mac', formatMacValue(forwardedMac, {
-                uppercase: cfg.mac.uppercase,
-                urlEncode: false,
-              }));
+            if (forwardedMac) {
+              if (cfg.mac.sendInQuery) {
+                targetUrl.searchParams.set('mac', formatMacValue(forwardedMac, {
+                  uppercase: cfg.mac.uppercase,
+                  urlEncode: false,
+                }));
+              }
+              applyIdentity(targetUrl);
             }
             logEntry.redirectChain = [...refreshed.redirectChain];
             proxyResult = await proxyUpstreamWithRedirects(targetUrl, req.method || 'GET', outHeaders, reqBody, cfg, forwarderHost);
@@ -626,7 +654,7 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
         }
       }
 
-      const { upstreamRes, bufferedBody, finalUrl, hopChain, finalHeaders } = proxyResult;
+      const { upstreamRes, bufferedBody, truncated, finalUrl, hopChain, finalHeaders } = proxyResult;
       logEntry.upstreamUrl = finalUrl.href;
       logEntry.forwardedHeaders = { ...finalHeaders };
       if (hopChain.length > 1) {
@@ -660,6 +688,25 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
       if (bufferedBody !== null) {
         let finalBuffer = bufferedBody;
         const contentType = String(responseHeaders['content-type'] || '');
+
+        // Capture the server-issued random from the stb handshake response so
+        // subsequent requests for this MAC can bind to the same session.
+        if (
+          forwardedMac &&
+          incomingUrl.searchParams.get('action') === 'handshake' &&
+          (contentType.includes('application/json') || contentType.includes('text/plain'))
+        ) {
+          try {
+            const parsed = JSON.parse(bufferedBody.toString('utf8'));
+            const issuedRandom = parsed && (parsed.random ?? (parsed.js && parsed.js.random));
+            if (typeof issuedRandom === 'string' && /^[0-9a-f]{40}$/i.test(issuedRandom)) {
+              handshakeRandoms.set(forwardedMac, issuedRandom.toLowerCase());
+              logEntry.capturedHandshakeRandom = issuedRandom.toLowerCase();
+            }
+          } catch {
+            // Non-JSON or unexpected handshake body; keep the deterministic default.
+          }
+        }
         if (cfg.forwarder.rewriteUrls && isRewritableContentType(contentType)) {
           let rewritten = bufferedBody.toString('utf8');
           const escapedForwarder = forwarderOrigin.replaceAll('/', '\\/');
@@ -685,6 +732,25 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
         res.end(req.method === 'HEAD' ? undefined : finalBuffer);
         logEntry.durationMs = Math.round(performance.now() - start);
         pushLog(logEntry);
+        return;
+      }
+
+      // The buffer loop already consumed upstreamRes when it exceeded the cap;
+      // piping it here would send a silent empty body. Fail loudly instead.
+      if (truncated) {
+        logEntry.error = `Response body exceeded ${MAX_REWRITE_BYTES} bytes and was dropped.`;
+        logEntry.responseHeaders = { ...responseHeaders, 'content-length': '0' };
+        res.writeHead(502, {
+          ...responseHeaders,
+          'content-type': 'application/json',
+          'content-length': String(JSON.stringify({ error: 'Response body too large for gateway buffering.' }).length),
+        });
+        res.end(JSON.stringify({ error: 'Response body too large for gateway buffering.' }));
+        logEntry.status = 502;
+        logEntry.bytesOut = 0;
+        logEntry.durationMs = Math.round(performance.now() - start);
+        pushLog(logEntry);
+        upstreamRes.destroy();
         return;
       }
 
