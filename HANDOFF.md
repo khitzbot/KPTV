@@ -1,16 +1,17 @@
 # HANDOFF — KPTV Stalker MAG-box gateway
 
-**Repo:** `C:\KPTV\kptv` · **Branch:** `feat/mag-simulator-and-cloudflare-guide` · **HEAD:** `1bfef22` (ahead of `origin/main` by 2, **not pushed**)
-**Gateway:** `stalker-manager/` · **Manager running** in background shell `sh_2c3bbe47d001Ze5LqzGy3kNbOu` (PID holding 8796: 36844)
+**Repo:** `C:\KPTV\kptv` · **Branch:** `main` · **HEAD:** `28ec1af` (pushed, merged) — full chain GREEN, simulator verified
+**Gateway:** `stalker-manager/` · **Manager running** in background shell `sh_2c897aa950018aNxy5iLim1ifm` (PID holding 8796: 33604)
+**UI-layer integration contract:** [`UI-LAYER-HANDOFF.md`](UI-LAYER-HANDOFF.md) — endpoints, response shapes, rewrite rules, auth/identity behavior (verified line-level)
 
 ## Goal
 MAC-spoofing gateway so many MAG boxes share one whitelisted MAC against the live Stalker portal (new.gprod.co). One box = one device. Gateway sits between box and portal, rewriting identity params + response URLs.
 
 ## Status
-- **Working now:** full-chain GREEN via loopback, LAN IP `10.2.88.189`, and box-ready URL (evidence `probe-gw-lan-final.txt`: handshake 200 → profile `status:0 name=Test6666` → channels **7448**).
+- **Working now:** full-chain GREEN via loopback, LAN IP `10.2.88.189`, and box-ready URL (evidence `probe-gw-lan-final.txt`: handshake 200 → profile `status:0 name=Test6666` → channels **7448**). Later simulator verification on the same chain: **7512** channels (evidence `gwlogs-compare.json`), commit `28ec1af`.
 - **Firewall:** inbound Allow rule for TCP **8796** (all profiles) is in place and verified (allow rule exists; `show rule name=all` confirms LocalPort 8796 TCP In Allow Any→Any).
-- **Ready for physical box:** `http://10.2.88.189:8796/stalker_portal/c/`
-- **Remaining:** branch not pushed; PR open awaits user.
+- **Ready for physical box:** `http://10.2.88.189:8796/stalker_portal/c/` (LAN fallback); tunnel path `https://1.kptv.me/stalker_portal/c/` pending Cloudflare zone activation.
+- **Repo state:** `main` = `28ec1af` pushed to https://github.com/khitzbot/KPTV; PRs #1–#3 merged; UI-layer contract in `UI-LAYER-HANDOFF.md`.
 
 ## What works (verified)
 1. **Identity spoofing** — `identity.mjs` computes from MAC: `serial`=MD5(mac).hex[:13].upper; `device_id`=device_id2=SHA256(mac).hex.upper; `signature`=SHA256(mac+serial+id1+id2).upper; `metrics`={mac,sn,type:"STB",model:"MAG250",uid:"",random:<40hex>}; `hw_version_2`=SHA1(mac).hex.lower. `rewriteIdentityParams` sets **only params that already exist** (no injection). Client sends MAC `:01`, portal sees `12:34:56:78:90:03` (confirmed in profile response `mac:` field).
@@ -65,7 +66,7 @@ Node binary: `C:\Users\kepat\.codex\design-sources\runtime\node.exe` (rejects `-
 - red: `:01` / `:99`
 
 ## To hand off
-1. Physical box → set portal URL to `http://10.2.88.189:8796/stalker_portal/c/` (same shape as `https://new.gprod.co/stalker_portal/c/`). Box needs to reach `10.2.88.189` on the LAN (same subnet `10.2.88.0/24`, gw `10.2.88.1`).
-2. Verify from the box that handshake→profile→channels all pass (should now mirror the 7448 GREEN).
-3. Push branch / open PR when authorized.
-4. Optional: decide whether non-conformant (identity-less) clients get param injection or stay bare-and-75.
+1. Physical box → set portal URL to `http://10.2.88.189:8796/stalker_portal/c/` (LAN, same shape as `https://new.gprod.co/stalker_portal/c/`), or `https://1.kptv.me/stalker_portal/c/` once the Cloudflare zone is Active.
+2. Verify from the box that handshake→profile→channels all pass (should mirror the 7448/7512 GREEN runs).
+3. Optional: decide whether non-conformant (identity-less) clients get param injection or stay bare-and-75.
+4. Custom UI layer → see `UI-LAYER-HANDOFF.md` for the full integration contract (endpoints, response shapes, rewrite rules, identity behavior).
