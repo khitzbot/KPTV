@@ -37,6 +37,10 @@ const HOP_BY_HOP = new Set([
 
 const MAX_LOG_ENTRIES = 120;
 const MAX_REWRITE_BYTES = 16 * 1024 * 1024;
+// Step 2: cap for log-only previews on the stream-through path. Bodies that
+// are previewable but not rewritten no longer buffer fully just for the log;
+// they pipe to the client as they arrive and the log keeps this many bytes.
+const PREVIEW_CAP_BYTES = 2 * 1024;
 
 // Shared keep-alive agents so repeated upstream requests (static assets, watchdog polling,
 // load.php endpoints) reuse established TCP/TLS connections instead of paying DNS+TCP+TLS
@@ -366,12 +370,21 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
         const chunks = [];
         let size = 0;
         const contentType = String(upstreamRes.headers['content-type'] || '');
+        const shouldRewrite = cfg.forwarder.rewriteUrls && isRewritableContentType(contentType);
         const shouldBuffer =
-          (cfg.forwarder.rewriteUrls && isRewritableContentType(contentType)) ||
+          shouldRewrite ||
           (cfg.forwarder.logBodies && isPreviewableContentType(contentType));
 
         if (!shouldBuffer) {
-          resolve({ upstreamRes, bufferedBody: null, truncated: false, isRedirect: false });
+          resolve({ upstreamRes, bufferedBody: null, truncated: false, isRedirect: false, stream: false });
+          return;
+        }
+
+        // Previewable but not rewritable: do not hold the whole body. Resolve
+        // immediately and let the caller stream bytes through as they arrive;
+        // the caller captures a PREVIEW_CAP_BYTES-capped preview for the log.
+        if (!shouldRewrite) {
+          resolve({ upstreamRes, bufferedBody: null, truncated: false, isRedirect: false, stream: true });
           return;
         }
 
@@ -576,8 +589,10 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
         if (value !== undefined) outHeaders[lower] = value;
       }
 
-      // Ask upstream for uncompressed payload when rewriting or inspecting text bodies
-      if (cfg.forwarder.rewriteUrls || cfg.forwarder.logBodies) {
+      // Ask upstream for an uncompressed payload when we must inspect and
+      // rewrite the body ourselves; stream-through paths keep the client's
+      // own accept-encoding.
+      if (cfg.forwarder.rewriteUrls) {
         outHeaders['accept-encoding'] = 'identity';
       }
 
@@ -669,7 +684,7 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
         }
       }
 
-      const { upstreamRes, bufferedBody, truncated, finalUrl, hopChain, finalHeaders } = proxyResult;
+      const { upstreamRes, bufferedBody, truncated, stream, finalUrl, hopChain, finalHeaders } = proxyResult;
       logEntry.upstreamUrl = finalUrl.href;
       logEntry.forwardedHeaders = { ...finalHeaders };
       if (hopChain.length > 1) {
@@ -781,10 +796,20 @@ export function createForwarderController(getConfig, getMockStatus, onLog) {
       }
 
       let streamedBytes = 0;
+      const previewChunks = [];
+      let previewSize = 0;
       upstreamRes.on('data', chunk => {
         streamedBytes += chunk.length;
+        if (stream && previewSize < PREVIEW_CAP_BYTES) {
+          const take = Math.min(chunk.length, PREVIEW_CAP_BYTES - previewSize);
+          previewChunks.push(chunk.subarray(0, take));
+          previewSize += take;
+        }
       });
       upstreamRes.on('end', () => {
+        if (stream) {
+          logEntry.responsePreview = Buffer.concat(previewChunks).toString('utf8').slice(0, 4096);
+        }
         logEntry.bytesOut = streamedBytes;
         stats.bytesForwarded += streamedBytes;
         logEntry.durationMs = Math.round(performance.now() - start);
