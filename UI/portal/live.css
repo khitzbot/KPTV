@@ -1,0 +1,101 @@
+.lv, .lv * { box-sizing: border-box; }
+.lv {
+  position:relative; width:1040px; height:720px; padding:26px 43px 26px 30px;
+  color:#f5f8fa; font:20px Arial,sans-serif;
+}
+.lv button {
+  position:relative; border:0; margin:0; padding:0; color:inherit;
+  background:none; cursor:pointer; font:inherit; text-align:left; border-radius:6px;
+  line-height:normal; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.lv h2, .lv h3, .lv p { padding:0; margin:0; color:inherit; width:auto; }
+.lv .lv-head { position:relative; height:49px; white-space:nowrap; }
+.lv h2 {
+  display:inline-block; vertical-align:middle; font-size:35px; font-weight:700;
+  letter-spacing:-1.1px; width:195px;
+}
+.lv .lv-tab {
+  display:inline-block; height:43px; vertical-align:middle; padding:0 18px;
+  font-size:19px; font-weight:600; color:#b6c2ce; margin-right:6px;
+}
+.lv .lv-current { background:#16332f; color:#79f2de; }
+.lv .lv-head .lv-categories {
+  position:absolute; right:0; top:0; width:240px; margin-right:0; padding:0 40px 0 17px;
+  border:1px solid #44535b; text-align:center;
+}
+.lv .lv-category-name {
+  display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.lv .lv-chevron {
+  position:absolute; top:13px; right:18px; width:10px; height:10px;
+  border:solid currentColor; border-width:0 2px 2px 0;
+  -webkit-transform:rotate(45deg); transform:rotate(45deg);
+}
+.lv .lv-info { height:133px; margin:17px 0 14px; }
+.lv .lv-info img {
+  display:inline-block; width:302px; height:133px; border-radius:9px; vertical-align:middle; object-fit:cover;
+}
+.lv .lv-copy { display:inline-block; width:640px; vertical-align:middle; padding-left:26px; color:#d6dee6; }
+.lv .lv-meta {
+  font-size:17px; letter-spacing:1.9px; color:#79f2de; font-weight:700; text-transform:uppercase;
+}
+.lv .lv-copy h3 {
+  font-size:39px; letter-spacing:-1.25px; line-height:52px; margin:3px 0;
+  white-space:nowrap; text-overflow:ellipsis; overflow:hidden; color:#f9fcff;
+}
+.lv .lv-line { height:61px; white-space:nowrap; }
+.lv .lv-ruler { height:36px; color:#bdc9d2; font-size:18px; line-height:30px; font-weight:600; }
+.lv .lv-ruler div, .lv .lv-line button {
+  display:inline-block; width:354px; padding:0 17px; margin-right:5px; vertical-align:middle;
+}
+.lv .lv-ruler div:first-child, .lv .lv-line .lv-channel { width:249px; }
+.lv .lv-ruler div:first-child { color:#79f2de; }
+.lv .lv-ruler div:last-child, .lv .lv-line button:last-child { margin-right:0; }
+.lv .lv-line button { height:56px; background:#1b222a; }
+.lv .lv-line .lv-channel { background:#151b21; padding:0 13px; }
+.lv .lv-num { width:45px; font-size:17px; color:#b7c3cb; display:inline-block; vertical-align:middle; }
+.lv .lv-station {
+  display:inline-block; max-width:144px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  font-weight:800; font-size:20px; letter-spacing:-.5px; vertical-align:middle;
+}
+.lv .lv-s0 { border-left:5px solid #ffce47; padding-left:6px; font-size:18px; }
+.lv .lv-s1 { color:#ff716d; font-style:italic; font-weight:900; }
+.lv .lv-s2 { color:#dabdff; font:italic bold 24px Georgia; }
+.lv .lv-s3 { background:#c42a3e; padding:2px 5px; font-size:17px; letter-spacing:.5px; }
+.lv .lv-s4 { color:#ffb683; font:italic bold 24px Georgia; }
+.lv .lv-s5 { letter-spacing:1.25px; }
+.lv .lv-star { color:#a0abb7; position:absolute; right:14px; top:13px; font-size:24px; }
+.lv .lv-saved { color:#ffcf55; }
+.lv .lv-track { position:absolute; left:17px; right:17px; bottom:5px; height:3px; background:#43505d; }
+.lv .lv-track span { display:block; height:100%; background:#79f2de; }
+.lv .lv-footer {
+  border-top:1px solid #2b3239; position:absolute; left:30px; right:43px; bottom:28px; padding-top:13px;
+  font-size:18px; color:#d9e4ed;
+}
+.lv .lv-footer > span { float:right; line-height:31px; color:#bac8d2; }
+.lv .lv-hint { margin-right:27px; vertical-align:middle; }
+.lv kbd { display:inline-block; font:700 16px Arial; background:#323c46; padding:5px 9px; margin-right:8px; border-radius:5px; }
+.lv .lv-empty { margin:136px 0 0 0; text-align:center; }
+.lv .lv-empty h3 { font-size:32px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.lv .lv-empty p { margin:18px 0 29px; color:#b6c2ce; }
+.lv .lv-empty .lv-tab { background:#16332f; }
+.lv .lv-focus, .lv .lv-line button.lv-focus, .lv .lv-empty .lv-focus {
+  background:#79f2de; color:#061716; font-weight:bold;
+}
+.lv .lv-focus span { color:#061716; }
+.lv .lv-focus .lv-s3 { background:transparent; }
+.lv .lv-focus .lv-track { background:#50b8a7; }
+.lv .lv-focus .lv-track span { background:#0f5449; }
+.lv button:hover, .lv button:focus-visible { outline:2px solid white; outline-offset:1px; }
+.lv-large .lv-line button, .lv-large .lv-copy { font-size:23px; }
+.lv-large .lv-line .lv-station { font-size:22px; }
+.lv-large .lv-num, .lv-large .lv-meta, .lv-large .lv-footer, .lv-large .lv-ruler, .lv-large .lv-tab { font-size:20px; }
+.lv .lv-art {display:inline-block; width:302px; height:133px; vertical-align:middle; border-radius:9px; background:#142128 center/cover no-repeat}
+.lv .lv-line .lv-nodata {display:inline-block; vertical-align:middle; width:354px;height:56px;line-height:56px;background:#10161a;color:#aebcc5;border-radius:6px;padding:0 17px}
+.lv .lv-copy div,.feature .eyebrow,.feature h1,.feature p,.thumb strong,#osd h2,#osd .eyebrow {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.feature .eyebrow,.feature h1,.feature p {max-width:604px}
+.thumb strong {max-width:88%}
+.lv .lv-num {width:auto;min-width:45px;max-width:68px;overflow:hidden;text-overflow:ellipsis;padding-right:7px}
+.lv .lv-station {max-width:122px}
+.lv .lv-line .lv-sProvider {max-width:139px;font-size:18px}
+.hub .thumb {background-color:#19282b}
