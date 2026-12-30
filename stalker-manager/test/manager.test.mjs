@@ -13,6 +13,7 @@ import {
   setCookieMac,
 } from '../config.mjs';
 import { startManager } from '../server.mjs';
+import { extractStreamUrl, rewriteHlsManifest } from '../simulator.mjs';
 
 test('MAC normalization, cookie formatting, and extraction handle Stalker formats', () => {
   assert.equal(normalizeMac('00-1a-79-aa-bb-cc'), '00:1A:79:AA:BB:CC');
@@ -505,6 +506,110 @@ test('Forwarder publicUrl and reverse-proxy headers rewrite external URLs while 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('MAG Simulator connects, tunes HLS streams through the forwarder, rewrites manifests, and serves logos', async () => {
+  assert.equal(extractStreamUrl('ffmpeg http://127.0.0.1:8796/stream/ridge/index.m3u8'), 'http://127.0.0.1:8796/stream/ridge/index.m3u8');
+  assert.equal(extractStreamUrl('ffrt2 https://tv.example.com/live/1.ts'), 'https://tv.example.com/live/1.ts');
+
+  const rewritten = rewriteHlsManifest(
+    '#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\n#EXTINF:2.0,\npart00.ts\n',
+    'http://127.0.0.1:8796/stream/ridge/index.m3u8',
+    (url, isSeg) => `/proxy?u=${encodeURIComponent(url)}&seg=${isSeg}`
+  );
+  assert.match(rewritten, /URI="\/proxy\?u=http%3A%2F%2F127\.0\.0\.1%3A8796%2Fstream%2Fridge%2Finit\.mp4&seg=true"/);
+  assert.match(rewritten, /\/proxy\?u=http%3A%2F%2F127\.0\.0\.1%3A8796%2Fstream%2Fridge%2Fpart00\.ts&seg=true/);
+
+  const dir = await mkdtemp(join(tmpdir(), 'kptv-sim-'));
+  const configPath = join(dir, 'manager-config.json');
+  const mgr = await startManager({
+    port: 0,
+    configPath,
+    allowZeroPorts: true,
+    initialConfig: {
+      mockSource: { enabled: true, host: '127.0.0.1', port: 0, enforceMacRegistry: true, requireToken: true },
+      forwarder: { enabled: true, bindHost: '127.0.0.1', port: 0, rewriteUrls: true },
+      mac: { mode: 'passthrough', activeMac: '00:1A:79:00:00:01' },
+    },
+  });
+
+  try {
+    // 1. Boot MAG Simulator
+    const bootRes = await fetch(mgr.url + '/api/sim/connect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mac: '00:1A:79:00:00:01', stbModel: 'MAG254', delivery: 'cookie' }),
+    });
+    assert.equal(bootRes.status, 200);
+    const boot = await bootRes.json();
+    assert.equal(boot.connected, true);
+    assert.equal(boot.hasToken, true);
+    assert.equal(boot.channels.length, 3);
+    assert.equal(boot.bootLog.length, 4);
+    assert.ok(boot.bootLog.every(b => b.ok));
+
+    // 2. Tune first channel
+    const first = boot.channels[0];
+    const tuneRes = await fetch(mgr.url + '/api/sim/tune', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: boot.sessionId, channelId: first.id }),
+    });
+    assert.equal(tuneRes.status, 200);
+    const tuned = await tuneRes.json();
+    assert.ok(tuned.playUrl.startsWith('/api/sim/stream/'));
+    assert.ok(tuned.streamUrl.includes('/stream/ridge/index.m3u8'));
+
+    // 3. Probe stream format -> HLS 200
+    const probeRes = await fetch(mgr.url + tuned.probeUrl);
+    assert.equal(probeRes.status, 200);
+    const probe = await probeRes.json();
+    assert.equal(probe.ok, true);
+    assert.equal(probe.format, 'hls');
+
+    // 4. Fetch rewritten HLS playlist and play first segment via local relay
+    const m3u8Res = await fetch(mgr.url + tuned.playUrl);
+    assert.equal(m3u8Res.status, 200);
+    const m3u8 = await m3u8Res.text();
+    const segUrl = m3u8.split('\n').find(l => l.startsWith('/api/sim/stream/'));
+    assert.ok(segUrl, 'Expected rewritten segment path in HLS manifest');
+    const segRes = await fetch(mgr.url + segUrl.trim());
+    assert.equal(segRes.status, 200);
+    assert.ok((await segRes.arrayBuffer()).byteLength > 1000);
+
+    // 5. Channel logo proxy serves JPEG cleanly
+    assert.ok(first.logoUrl);
+    const logoRes = await fetch(mgr.url + first.logoUrl);
+    assert.equal(logoRes.status, 200);
+    assert.match(logoRes.headers.get('content-type') || '', /image\/jpeg/);
+  } finally {
+    await mgr.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('Manager UI still starts with a warning if a saved bind host is unavailable', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kptv-warn-'));
+  const configPath = join(dir, 'manager-config.json');
+  const mgr = await startManager({
+    port: 0,
+    configPath,
+    allowZeroPorts: true,
+    initialConfig: {
+      mockSource: { enabled: true, host: '203.0.113.1', port: 8797 },
+      forwarder: { enabled: false, bindHost: '127.0.0.1', port: 0 },
+    },
+  });
+  try {
+    const state = mgr.getState();
+    assert.equal(state.mock.running, false);
+    assert.ok(state.startupWarnings.length >= 1);
+    assert.match(state.startupWarnings[0], /203\.0\.113\.1:8797/);
+  } finally {
+    await mgr.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 
 
 

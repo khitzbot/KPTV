@@ -7,6 +7,7 @@
   <title>KPTV · Stalker &amp; Forwarding Manager</title>
   <link rel="icon" href="/mark.svg">
   <link rel="stylesheet" href="/app.css">
+  <script src="/hls.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -65,6 +66,7 @@
       <button type="button" role="tab" class="tab active" data-tab="servers" aria-selected="true" id="tabBtnServers">Servers &amp; Routing</button>
       <button type="button" role="tab" class="tab" data-tab="mac" aria-selected="false" id="tabBtnMac">MAC Address</button>
       <button type="button" role="tab" class="tab" data-tab="scenarios" aria-selected="false" id="tabBtnScenarios">Scenario Tester</button>
+      <button type="button" role="tab" class="tab" data-tab="simulator" aria-selected="false" id="tabBtnSimulator">MAG Simulator</button>
       <button type="button" role="tab" class="tab" data-tab="traffic" aria-selected="false" id="tabBtnTraffic">Live Traffic <span class="badge" id="trafficBadge">0</span></button>
       <button type="button" role="tab" class="tab" data-tab="presets" aria-selected="false" id="tabBtnPresets">Presets &amp; Config</button>
     </nav>
@@ -95,10 +97,30 @@
             </div>
 
             <label class="field">
-              <span>Public External URL <small class="muted">(optional · e.g. Dynu.net domain or reverse proxy)</small></span>
-              <input id="fwdPublicUrl" type="text" placeholder="http://mybox.dynu.net:8796  or  https://mybox.dynu.net" autocomplete="off">
+              <span>Public External URL <small class="muted">(optional · e.g. Cloudflare Tunnel or Dynu.net domain)</small></span>
+              <input id="fwdPublicUrl" type="text" placeholder="https://tv.yourdomain.com  or  http://mybox.dynu.net:8796" autocomplete="off">
             </label>
-            <div class="url-hint">Used for your copyable external portal link and stream URL rewriting when accessed over the internet. Bind to <code>0.0.0.0</code>, port-forward on your router (or use an HTTPS tunnel/reverse proxy), and enable <strong>MAC Guard</strong> on the MAC Address tab.</div>
+            <div class="url-hint">Used for your copyable external portal link and stream URL rewriting when accessed over the internet. Keep <strong>MAC Guard</strong> enabled on the MAC Address tab whenever exposed externally.</div>
+
+            <details class="guide-box" id="cloudflareGuide">
+              <summary>Cloudflare Tunnel setup guide (public HTTPS URL, no port forwarding)</summary>
+              <div class="guide-body">
+                <ol class="guide-steps">
+                  <li>In <strong>Cloudflare Zero Trust → Networks → Tunnels</strong>, click <strong>Create a tunnel</strong> → choose <strong>Cloudflared</strong> and name it (e.g. <code>kptv-forwarder</code>).</li>
+                  <li>
+                    On your Windows PC, open <strong>PowerShell as Administrator</strong> and install <code>cloudflared</code>, then run the <code>cloudflared.exe service install &lt;TOKEN&gt;</code> command shown by Cloudflare:
+                    <div class="guide-cmd">
+                      <code>winget install --id Cloudflare.cloudflared</code>
+                      <button type="button" class="btn ghost xs" id="btnCopyWinget">Copy</button>
+                    </div>
+                  </li>
+                  <li>Under <strong>Public Hostnames → Add a public hostname</strong>, pick your subdomain &amp; domain (e.g. <code>tv.yourdomain.com</code>) and route it to <strong>HTTP</strong> → <code id="cfTargetAddr">127.0.0.1:8796</code>. <em>Never expose port 8798 (Management UI).</em></li>
+                  <li>Keep <strong>Bind Network Interface</strong> above on <code>127.0.0.1</code>, set <strong>Public External URL</strong> to <code>https://tv.yourdomain.com</code>, keep <strong>Rewrite source URLs</strong> &amp; <strong>Trust reverse-proxy headers</strong> checked, and click <strong>Save &amp; Apply</strong>.</li>
+                  <li>On the <strong>MAC Address</strong> tab, enable <strong>Enforce Allowed MAC Guard at Forwarder</strong> so only your active registered MACs can use the public URL.</li>
+                </ol>
+                <p class="muted"><strong>Older MAG254 note:</strong> Modern apps (iSTB, StbEmu, TiviMate, browsers) work over HTTPS. If a legacy hardware MAG has TLS issues, turn <em>Always Use HTTPS</em> off for that subdomain in Cloudflare and set Public External URL to <code>http://tv.yourdomain.com</code>.</p>
+              </div>
+            </details>
 
             <div class="urls-box" id="fwdListenUrlsBox">
               <div class="urls-head">Active Client Portal URLs</div>
@@ -493,11 +515,117 @@
           </div>
         </form>
 
+        <div id="scenPlayerWrap" class="inline-player" hidden>
+          <div class="inline-player-head">
+            <div>
+              <strong id="scenPlayerTitle">Stream Preview</strong>
+              <span class="muted" id="scenPlayerMeta"></span>
+            </div>
+            <div class="btn-row compact">
+              <button type="button" class="btn secondary xs" id="btnScenCopyUrl">Copy Stream URL</button>
+              <button type="button" class="btn secondary xs" id="btnScenOpenSim">Open in MAG Simulator</button>
+              <button type="button" class="btn ghost xs" id="btnScenClosePlayer">Close</button>
+            </div>
+          </div>
+          <div class="tv-stage compact-stage">
+            <video id="scenVideo" controls playsinline></video>
+            <div id="scenVideoStatus" class="tv-overlay" hidden></div>
+          </div>
+        </div>
+
         <div id="scenarioOutput" class="scenario-output" hidden></div>
       </article>
     </section>
 
-    <!-- TAB 4: LIVE TRAFFIC -->
+    <!-- TAB 4: MAG SIMULATOR -->
+    <section class="panel-view" id="view-simulator" role="tabpanel" aria-labelledby="tabBtnSimulator" hidden>
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <h2>MAG / Stalker Box Simulator</h2>
+            <p class="muted">Simulates a MAG set-top box booting your portal through the forwarding server so you can browse channels and watch live video streams right here.</p>
+          </div>
+          <span class="status-chip" id="simStatusChip">Disconnected</span>
+        </div>
+
+        <form id="formSimBoot" class="sim-boot-bar">
+          <label class="field grow">
+            <span>Simulated MAG MAC</span>
+            <select id="simMacPreset"></select>
+          </label>
+          <label class="field grow" id="simCustomMacWrap" hidden>
+            <span>Custom MAG MAC</span>
+            <input id="simCustomMac" type="text" class="mono" placeholder="00:1A:79:00:00:01">
+          </label>
+          <label class="field w-stb">
+            <span>STB Model</span>
+            <select id="simStbModel">
+              <option value="MAG254">MAG254</option>
+              <option value="MAG322">MAG322</option>
+              <option value="MAG420">MAG420</option>
+              <option value="MAG524">MAG524</option>
+            </select>
+          </label>
+          <label class="field w-delivery">
+            <span>MAC Delivery</span>
+            <select id="simDelivery">
+              <option value="cookie">Cookie (mac=...)</option>
+              <option value="query">Query (?mac=...)</option>
+              <option value="both">Both Cookie &amp; Query</option>
+            </select>
+          </label>
+          <div class="btn-row compact sim-boot-actions">
+            <button type="submit" class="btn primary" id="btnSimConnect">Connect &amp; Boot MAG</button>
+            <button type="button" class="btn secondary" id="btnSimStop" disabled>Stop Stream</button>
+          </div>
+        </form>
+
+        <div id="simBootStrip" class="sim-boot-strip" hidden></div>
+
+        <div class="sim-layout">
+          <div class="sim-screen-col">
+            <div class="tv-stage" id="simStage">
+              <video id="simVideo" controls playsinline></video>
+              <div class="tv-osd" id="simOsd" hidden>
+                <span class="osd-num" id="simOsdNum">01</span>
+                <strong id="simOsdName">Channel</strong>
+                <span class="tag ok" id="simOsdFmt">HLS</span>
+                <span class="muted" id="simOsdRes"></span>
+              </div>
+              <div class="tv-overlay" id="simOverlay">
+                <strong>MAG Simulator Standby</strong>
+                <p class="muted">Click <b>Connect &amp; Boot MAG</b> above to run handshake, load channels through your forwarder, and tune a live stream.</p>
+              </div>
+            </div>
+
+            <div class="sim-remote-bar">
+              <div class="btn-row compact">
+                <button type="button" class="btn secondary sm" id="btnSimPrev" disabled>◀ Prev</button>
+                <button type="button" class="btn secondary sm" id="btnSimNext" disabled>Next ▶</button>
+                <button type="button" class="btn secondary sm" id="btnSimRetry" disabled>Retry</button>
+                <button type="button" class="btn ghost sm" id="btnSimCopyUrl" disabled>Copy Stream URL</button>
+              </div>
+              <div class="sim-stream-meta" id="simStreamMeta">No channel tuned</div>
+            </div>
+          </div>
+
+          <aside class="sim-guide-col" aria-label="Channel guide">
+            <div class="sim-guide-head">
+              <strong>Channels <span class="badge" id="simChannelCount">0</span></strong>
+              <select id="simGenre" aria-label="Filter by genre">
+                <option value="*">All genres</option>
+              </select>
+            </div>
+            <input id="simSearch" type="search" placeholder="Search channels by name or number…" autocomplete="off">
+            <div id="simChannelList" class="sim-channel-list">
+              <div class="empty-state">Boot the simulator to load channels from your Stalker portal.</div>
+            </div>
+          </aside>
+        </div>
+      </article>
+    </section>
+
+    <!-- TAB 5: LIVE TRAFFIC -->
     <section class="panel-view" id="view-traffic" role="tabpanel" aria-labelledby="tabBtnTraffic" hidden>
       <article class="card">
         <div class="card-head">

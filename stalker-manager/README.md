@@ -31,8 +31,10 @@ Set `KPTV_MANAGER_PORT` to run the Management UI on a different port.
   - **Override**: Always send the Active Test MAC upstream.
   - Control Cookie vs. Query delivery, `%3A` URL-encoding, hex casing, `X-KPTV-*` diagnostic headers, and an optional Forwarder MAC Access Guard.
   - Manage named MAC profiles (`active` / `disabled` / `revoked`) with one-click switching.
-- **Scenario Tester**: Run a full 5-step Stalker flow (`handshake` → `get_profile` → `get_genres` → `get_all_channels` → `create_link`) or individual endpoints through the forwarder with any simulated client MAC.
-- **Live Traffic**: Real-time SSE request log inspecting client IP, incoming MAC vs. forwarded MAC, upstream URL, headers, and response previews.
+- **Scenario Tester**: Run a full 5-step Stalker flow (`handshake` → `get_profile` → `get_genres` → `get_all_channels` → `create_link`) or individual endpoints through the forwarder with any simulated client MAC, and watch returned streams inline via **▶ Watch Stream Here**.
+- **MAG Simulator**: Boot a simulated MAG box (`MAG254`/`MAG322`/`MAG420`/`MAG524`) through the forwarder, browse and search channels by genre with logos, and play live HLS (or `ffmpeg`-remuxed MPEG-TS) streams directly in the browser.
+- **Cloudflare Tunnel**: Built-in setup guide inside **Servers & Routing → Forwarding Server** for exposing port `8796` on your own domain over HTTPS without opening router ports (while keeping the Management UI on `127.0.0.1:8798` private).
+- **Live Traffic**: Real-time SSE request log inspecting client IP (`CF-Connecting-IP` / `X-Forwarded-For`), incoming MAC vs. forwarded MAC, upstream URL, redirect chain, headers, and response previews.
 - **Presets & Config**: Save and apply named test presets. Settings persist locally to git-ignored `stalker-manager/manager-config.json`.
 
 ## Run tests

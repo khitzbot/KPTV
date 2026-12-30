@@ -17,13 +17,14 @@ import {
 import { createForwarderController, resolveEffectiveSource } from './forwarder.mjs';
 import { createMockStalkerController } from './mock-stalker.mjs';
 import { runStalkerScenario, testConnectivity } from './scenarios.mjs';
+import { createSimulatorController } from './simulator.mjs';
 
 const STATIC_ASSETS = new Map([
   ['/', ['public/index.html', 'text/html; charset=utf-8']],
   ['/app.css', ['public/app.css', 'text/css; charset=utf-8']],
   ['/app.js', ['public/app.js', 'text/javascript; charset=utf-8']],
   ['/mark.svg', ['../browser-prototype/public/mark.svg', 'image/svg+xml']],
-  ['/font.woff2', ['../browser-prototype/node_modules/@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2', 'font/woff2']],
+  ['/hls.js', ['../browser-prototype/node_modules/hls.js/dist/hls.min.js', 'text/javascript; charset=utf-8']],
 ]);
 
 function sendJson(res, payload, status = 200) {
@@ -100,6 +101,11 @@ export async function startManager({
     () => mock.status(),
     entry => broadcast('log', entry)
   );
+  const simulator = createSimulatorController(
+    () => config,
+    () => forwarder.status()
+  );
+  const startupWarnings = [];
 
   function buildState() {
     const mockStatus = mock.status();
@@ -111,6 +117,7 @@ export async function startManager({
       resolvedSource: forwarder.getResolvedSource(),
       mock: mockStatus,
       forwarder: forwarderStatus,
+      startupWarnings: startupWarnings.slice(),
       recentLogs: forwarder.getLogs().slice(0, 50),
     };
   }
@@ -417,13 +424,55 @@ export async function startManager({
           return sendJson(res, result);
         }
 
+        // MAG Simulator routes
+        if (req.method === 'POST' && path === '/api/sim/connect') {
+          const body = await readJsonBody(req);
+          const result = await simulator.connect({
+            mac: body.mac || '',
+            stbModel: body.stbModel || 'MAG254',
+            delivery: body.delivery || 'cookie',
+          });
+          return sendJson(res, result);
+        }
+
+        if (req.method === 'POST' && path === '/api/sim/tune') {
+          const body = await readJsonBody(req);
+          const result = await simulator.tune({
+            sessionId: body.sessionId || null,
+            channelId: body.channelId || null,
+            cmd: body.cmd || '',
+            mac: body.mac || '',
+            delivery: body.delivery || 'cookie',
+            skipCreateLink: Boolean(body.skipCreateLink),
+          });
+          return sendJson(res, result);
+        }
+
+        const probeMatch = /^\/api\/sim\/probe\/([a-f0-9]+)$/.exec(path);
+        if (req.method === 'GET' && probeMatch) {
+          return sendJson(res, await simulator.probeStream(probeMatch[1]));
+        }
+
+        const streamMatch = /^\/api\/sim\/stream\/([a-f0-9]+)$/.exec(path);
+        if ((req.method === 'GET' || req.method === 'HEAD') && streamMatch) {
+          return await simulator.serveStream(streamMatch[1], req, res, url);
+        }
+
+        const logoMatch = /^\/api\/sim\/logo\/([^/]+)\/([^/]+)$/.exec(path);
+        if (req.method === 'GET' && logoMatch) {
+          return await simulator.serveLogo(decodeURIComponent(logoMatch[1]), decodeURIComponent(logoMatch[2]), res);
+        }
+
         return sendJson(res, { error: 'Unknown API route.' }, 404);
       }
 
       // Static UI assets
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'");
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
+      );
 
       if ((req.method === 'GET' || req.method === 'HEAD') && STATIC_ASSETS.has(path)) {
         const [relFile, contentType] = STATIC_ASSETS.get(path);
@@ -432,9 +481,10 @@ export async function startManager({
           res.writeHead(200, { 'Content-Type': contentType, 'Content-Length': String(bytes.length) });
           return res.end(req.method === 'HEAD' ? undefined : bytes);
         } catch (err) {
-          if (path === '/font.woff2') {
-            res.writeHead(404).end();
-            return;
+          if (path === '/hls.js') {
+            const stub = Buffer.from('/* hls.js not installed; run npm --prefix browser-prototype ci --ignore-scripts */\n');
+            res.writeHead(200, { 'Content-Type': contentType, 'Content-Length': String(stub.length) });
+            return res.end(req.method === 'HEAD' ? undefined : stub);
           }
           throw err;
         }
@@ -452,10 +502,18 @@ export async function startManager({
   });
 
   if (config.mockSource.enabled) {
-    await mock.start();
+    try {
+      await mock.start();
+    } catch (err) {
+      startupWarnings.push(`Mock source failed to bind ${config.mockSource.host}:${config.mockSource.port} (${err.code || err.message}). Fix Mock Bind Host/Port in Servers & Routing.`);
+    }
   }
   if (config.forwarder.enabled) {
-    await forwarder.start();
+    try {
+      await forwarder.start();
+    } catch (err) {
+      startupWarnings.push(`Forwarder failed to bind ${config.forwarder.bindHost}:${config.forwarder.port} (${err.code || err.message}). Fix Bind Network Interface/Port in Servers & Routing.`);
+    }
   }
 
   adminServer.listen(port, '127.0.0.1');
