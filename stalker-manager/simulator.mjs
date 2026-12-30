@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { formatMacValue, normalizeMac } from './config.mjs';
+import { computeIdentity } from './identity.mjs';
 
 const MAX_SESSIONS = 12;
 const MAX_STREAMS = 1500;
@@ -164,11 +165,12 @@ async function fetchStalkerJson(origin, pathAndQuery, { mac, token, delivery, cf
       timeoutMs: cfg.source.timeoutMs,
       rejectUnauthorized: cfg.source.rejectUnauthorized,
     });
+    const MAX_JSON_BYTES = 64 * 1024 * 1024;
     const chunks = [];
     let size = 0;
     for await (const chunk of res) {
       size += chunk.length;
-      if (size <= 10 * 1024 * 1024) chunks.push(chunk);
+      if (size <= MAX_JSON_BYTES) chunks.push(chunk);
     }
     const text = Buffer.concat(chunks).toString('utf8');
     let json = null;
@@ -266,60 +268,108 @@ export function createSimulatorController(getConfig, getForwarderStatus) {
     const bootLog = [];
     let token = null;
 
-    // 1. Handshake
-    const hs = await fetchStalkerJson(origin, `${apiPath}?type=stb&action=handshake&token=&JsHttpRequest=1-xml`, {
-      mac,
-      token,
-      delivery,
-      cfg,
-    });
-    bootLog.push({ step: 'handshake', ok: hs.ok, status: hs.status, durationMs: hs.durationMs, error: hs.error });
-    if (hs.json?.js?.token) token = String(hs.json.js.token);
+    // The portal is intermittently degraded: the same request shape returns a
+    // plain-text "Authorization failed. 75" body or a single 14-item page
+    // instead of the full ~7400 channel list, then succeeds moments later.
+    // A/B testing (probe-pagin.mjs) showed request attributes (token source,
+    // delivery, headers) are not the cause — retries are. So the full boot
+    // sequence is re-run until the channel list looks complete.
+    const MIN_FULL_CHANNELS = 100;
+    const maxBootAttempts = 3;
+    let bootAttempts = 0;
+    let hs, prof, genresRes, chRes, rawChannels = [];
 
-    // 2. Get Profile
-    const prof = await fetchStalkerJson(origin, `${apiPath}?type=stb&action=get_profile&hd=1&ver=ImageDescription&stb_type=${encodeURIComponent(stbModel)}&JsHttpRequest=1-xml`, {
-      mac,
-      token,
-      delivery,
-      cfg,
-    });
-    bootLog.push({ step: 'get_profile', ok: prof.ok, status: prof.status, durationMs: prof.durationMs, error: prof.error });
+    // Identity for get_profile: derived from the MAC the gateway will actually
+    // forward; the forwarder rewrites identity values to that MAC anyway, so
+    // only param presence + the auth_second_step flag matter here.
+    const bootMac = cfg.mac.mode === 'override'
+      ? cfg.mac.activeMac
+      : (mac || (cfg.mac.mode === 'fallback' ? cfg.mac.activeMac : null));
+    let identParams = '';
+    if (bootMac) {
+      const ident = computeIdentity(normalizeMac(bootMac, { uppercase: cfg.mac.uppercase }));
+      const enc = encodeURIComponent;
+      // Match the full stb identity block observed in the GREEN simitv probe
+      // (probe-pagin.mjs); the reduced set was the last untested difference
+      // between the 14-channel and 7512-channel responses.
+      identParams = `&auth_second_step=1`
+        + `&sn=${enc(ident.serial)}`
+        + `&device_id=${enc(ident.deviceId)}`
+        + `&device_id2=${enc(ident.deviceId)}`
+        + `&signature=${enc(ident.signature)}`
+        + `&hw_version_2=${enc(ident.hwVersion2)}`
+        + `&hw_version=1.7-BD-00`
+        + `&not_valid_token=0`
+        + `&timestamp=${Math.floor(Date.now() / 1000)}`
+        + `&api_signature=262`
+        + `&prehash=`
+        + `&num_banks=2`
+        + `&client_type=STB`
+        + `&image_version=218`
+        + `&video_out=hdmi`
+        + `&metrics=${enc(ident.metrics)}`;
+    }
 
-    // 3. Get Genres
-    const genresRes = await fetchStalkerJson(origin, `${apiPath}?type=itv&action=get_genres&JsHttpRequest=1-xml`, {
-      mac,
-      token,
-      delivery,
-      cfg,
-    });
-    bootLog.push({ step: 'get_genres', ok: genresRes.ok, status: genresRes.status, durationMs: genresRes.durationMs, error: genresRes.error });
-
-    // 4. Get All Channels (fallback to get_ordered_list if needed)
-    let chRes = await fetchStalkerJson(origin, `${apiPath}?type=itv&action=get_all_channels&JsHttpRequest=1-xml`, {
-      mac,
-      token,
-      delivery,
-      cfg,
-    });
-    let rawChannels = Array.isArray(chRes.json?.js?.data)
-      ? chRes.json.js.data
-      : Array.isArray(chRes.json?.js)
-        ? chRes.json.js
-        : [];
-
-    if (!rawChannels.length) {
-      const ordered = await fetchStalkerJson(origin, `${apiPath}?type=itv&action=get_ordered_list&genre=*&p=1&JsHttpRequest=1-xml`, {
+    for (bootAttempts = 1; bootAttempts <= maxBootAttempts; bootAttempts++) {
+      // 1. Handshake
+      hs = await fetchStalkerJson(origin, `${apiPath}?type=stb&action=handshake&token=&JsHttpRequest=1-xml`, {
         mac,
         token,
         delivery,
         cfg,
       });
-      if (Array.isArray(ordered.json?.js?.data) && ordered.json.js.data.length) {
-        chRes = ordered;
-        rawChannels = ordered.json.js.data;
+      if (hs.json?.js?.token) token = String(hs.json.js.token);
+
+      // 2. Get Profile
+      prof = await fetchStalkerJson(origin, `${apiPath}?type=stb&action=get_profile&hd=1&ver=${encodeURIComponent("ImageDescription: 0.2.18-r23-250; ImageDate: Thu Sep 13 11:31:16 EEST 2018; PORTAL version: 5.6.2; API Version: JS API version: 343; STB API version: 146; Player Engine version: 0x58c")}&stb_type=${encodeURIComponent(stbModel)}${identParams}&JsHttpRequest=1-xml`, {
+        mac,
+        token,
+        delivery,
+        cfg,
+      });
+
+      // 3. Get Genres
+      genresRes = await fetchStalkerJson(origin, `${apiPath}?type=itv&action=get_genres&JsHttpRequest=1-xml`, {
+        mac,
+        token,
+        delivery,
+        cfg,
+      });
+
+      // 4. Get All Channels (fallback to get_ordered_list if empty)
+      chRes = await fetchStalkerJson(origin, `${apiPath}?type=itv&action=get_all_channels&JsHttpRequest=1-xml`, {
+        mac,
+        token,
+        delivery,
+        cfg,
+      });
+      rawChannels = Array.isArray(chRes.json?.js?.data)
+        ? chRes.json.js.data
+        : Array.isArray(chRes.json?.js)
+          ? chRes.json.js
+          : [];
+
+      if (!rawChannels.length) {
+        const ordered = await fetchStalkerJson(origin, `${apiPath}?type=itv&action=get_ordered_list&genre=*&p=1&JsHttpRequest=1-xml`, {
+          mac,
+          token,
+          delivery,
+          cfg,
+        });
+        if (Array.isArray(ordered.json?.js?.data) && ordered.json.js.data.length) {
+          chRes = ordered;
+          rawChannels = ordered.json.js.data;
+        }
       }
+
+      if (rawChannels.length >= MIN_FULL_CHANNELS) break;
     }
-    bootLog.push({ step: 'channels', ok: chRes.ok, status: chRes.status, durationMs: chRes.durationMs, count: rawChannels.length, error: chRes.error });
+
+    // Log the final attempt only.
+    bootLog.push({ step: 'handshake', ok: hs.ok, status: hs.status, durationMs: hs.durationMs, error: hs.error });
+    bootLog.push({ step: 'get_profile', ok: prof.ok, status: prof.status, durationMs: prof.durationMs, error: prof.error });
+    bootLog.push({ step: 'get_genres', ok: genresRes.ok, status: genresRes.status, durationMs: genresRes.durationMs, error: genresRes.error });
+    bootLog.push({ step: 'channels', ok: chRes.ok, status: chRes.status, durationMs: chRes.durationMs, count: rawChannels.length, bootAttempts, error: chRes.error });
 
     const genres = Array.isArray(genresRes.json?.js)
       ? genresRes.json.js.map(g => ({ id: String(g.id ?? ''), title: String(g.title ?? g.alias ?? 'Genre') }))
@@ -355,6 +405,7 @@ export function createSimulatorController(getConfig, getForwarderStatus) {
       genres,
       channels: channels.map(({ rawLogo, ...pub }) => pub),
       bootLog,
+      bootAttempts,
     };
   }
 
