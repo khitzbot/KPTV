@@ -5,7 +5,7 @@
   // categories.live and categories.vod arrays of {id, name}. Each channel
   // or movie has a numeric local id and categoryIds in its own namespace.
   // Category IDs are opaque strings. The same ID can occur in both feeds.
-  window.buildGroups = function (catalogue, kind) {
+  function buildGroups(catalogue, kind) {
     if (kind !== "live" && kind !== "vod") return [];
     var definitions = (catalogue.categories || {})[kind] || [];
     var items = catalogue[kind === "live" ? "channels" : "movies"] || [];
@@ -69,5 +69,7 @@
       include(group, item.id);
     });
     return groups;
-  };
+  }
+  if (typeof window !== "undefined") window.buildGroups = buildGroups;
+  else module.exports = buildGroups;
 })();
