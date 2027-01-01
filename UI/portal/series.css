@@ -1,0 +1,131 @@
+.sr-page {
+  padding: 32px 36px;
+  color: #f9fbff;
+}
+.sr-page h1 {
+  font-size: 39px;
+  margin: 0 0 16px;
+  letter-spacing: -1px;
+}
+.sr-page button {
+  color: #dae2ea;
+  background: #192027;
+  font-weight: bold;
+  border-radius: 10px;
+  padding: 10px 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sr-page .sr-back {
+  float: right;
+  font-size: 18px;
+}
+.sr-page .sr-rail {
+  height: 46px;
+  white-space: nowrap;
+}
+.sr-page .sr-rail button {
+  margin-right: 10px;
+  vertical-align: top;
+}
+.sr-page .sr-tab {
+  max-width: 267px;
+  font-size: 19px;
+}
+.sr-page .sr-edge {
+  font-size: 22px;
+  padding: 8px 14px;
+}
+.sr-art {
+  position: relative;
+  overflow: hidden;
+  background: #121e24;
+  border-radius: 18px;
+  height: 192px;
+  margin: 16px 0 20px;
+}
+.sr-art img {
+  position: absolute;
+  width: 525px;
+  right: 0;
+  top: -18px;
+}
+.sr-art div {
+  position: relative;
+  height: 100%;
+  padding: 23px 26px;
+  background: linear-gradient(90deg, #121e24 46%, transparent 79%);
+}
+.sr-art b {
+  font-size: 16px;
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  color: #79f2de;
+}
+.sr-art h2 {
+  font-size: 36px;
+  margin: 8px 0;
+  letter-spacing: -1px;
+  max-width: 585px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.sr-art p {
+  font-size: 19px;
+  color: #e1e6ed;
+  margin: 0;
+  line-height: 24px;
+  max-width: 504px;
+  max-height: 72px;
+  overflow: hidden;
+}
+.sr-heading {
+  margin: 12px 0;
+  font-size: 22px;
+  font-weight: bold;
+}
+.sr-heading span {
+  float: right;
+  color: #b0c2ce;
+  font-size: 18px;
+}
+.sr-page .sr-item {
+  width: 100%;
+  display: block;
+  margin-bottom: 7px;
+  height: 48px;
+}
+.sr-item b {
+  display: inline-block;
+  width: 46px;
+  opacity: 0.75;
+}
+.sr-item span {
+  float: right;
+  font-size: 18px;
+}
+.sr-page .sr-selected {
+  background: #173430;
+  color: #79f2de;
+}
+.sr-page .sr-on {
+  background: #79f2de;
+  color: #061a17;
+}
+.sr-page footer {
+  position: absolute;
+  bottom: 27px;
+  width: 968px;
+  border-top: 1px solid #273239;
+  color: #b6c6cd;
+  padding-top: 10px;
+  font-size: 17px;
+  line-height: 36px;
+}
+.sr-page footer .sr-edge {
+  margin-left: 14px;
+  font-size: 16px;
+  padding: 5px 12px;
+}

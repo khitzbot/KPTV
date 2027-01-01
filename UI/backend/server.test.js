@@ -1,0 +1,22 @@
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {once}=require("node:events");
+const {createBackend}=require("./server");
+const {createProvider}=require("./provider");
+test("listing outages do not block browsing, viewing or storage", async t=>{
+ const provider=createProvider();
+ provider.schedule=async()=>{throw Object.assign(new Error("Unavailable"),{status:503});};
+ const server=createBackend({port:0,provider,database:":memory:"});
+ server.listen(0,"127.0.0.1");
+ await once(server,"listening");
+ t.after(()=>server.close());
+ const base="http://127.0.0.1:"+server.address().port+"/api/v1/full/";
+ const boot=await (await fetch(base+"bootstrap")).json();
+ assert.equal(boot.epg.delayed,true);
+ assert.equal(boot.catalogue.channels.length,12);
+ assert.equal((await fetch(base+"epg")).status,503);
+ const decision=await fetch(base+"playback",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({kind:"live",key:"ch-wild",format:"mp4"})});
+ assert.equal((await decision.json()).url,"/media/1.mp4");
+ assert.equal((await fetch(base+"state")).status,200);
+});
